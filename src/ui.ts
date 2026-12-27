@@ -1,8 +1,11 @@
-import { tiers } from './patrol'
+import { map } from './atlas'
+export { map }
+import { tiers, maxHeat } from './patrol'
 import { type Game } from './game'
 import {
   type Save,
   ops,
+  facilityRange,
   pt,
   round,
   floor,
@@ -15,16 +18,12 @@ import {
   toward,
   ground,
   wrap,
-  positions,
-  run,
-  rows,
-  cols,
   surface,
   guns,
   type Point,
 } from './valley'
 
-export const $ = (s: string) => document.querySelector(s) as HTMLElement
+export const $ = (selector: string) => document.querySelector(selector) as HTMLElement
 const paths: Record<string, string> = {
   eye: '<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/>',
@@ -45,8 +44,8 @@ const paths: Record<string, string> = {
 export const icon = (name: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" aria-hidden="true">${paths[name]}</svg>`
 export function logo() {
-  const txt = (y: number, c: string, text: string, w: number, x: number, size: number) =>
-    `<text x="${x}" y="${y}" textLength="${w}" lengthAdjust="spacingAndGlyphs" font-size="${size}" fill="${c}">${text}</text>`
+  const txt = (y: number, color: string, text: string, width: number, x: number, size: number) =>
+    `<text x="${x}" y="${y}" textLength="${width}" lengthAdjust="spacingAndGlyphs" font-size="${size}" fill="${color}">${text}</text>`
   let letters =
     txt(130, 'url(#frost)', 'GRAND THEFT', 530, 28, 145) +
     txt(286, 'url(#scarlet)', 'CHRISTMAS', 571, 6, 165)
@@ -64,248 +63,13 @@ export function logo() {
  <path d="M400 164Q405 154 437 155Q459 144 477 156Q508 154 511 165L496 167Q491 179 487 167L448 166Q442 176 438 166Z"/></g>
  </svg>`
 }
-export const keyName = (s: string) =>
-  s.startsWith('Arrow')
-    ? s.slice(5)
-    : s.replace('Key', '').replace('Digit', '').replace('Left', '').replace('Right', '')
-export const key = (s: string) => `<kbd>${keyName(s)}</kbd>`
-export const clock = (s: Save) =>
-  [floor(s.hour), floor(s.hour * 60) % 60].map((n) => ('0' + n).slice(-2)).join(':')
-export function map(c: HTMLCanvasElement, g: Game, mini = false, view = { x: 0, z: -76, zoom: 1 }) {
-  let s = g.s,
-    b = c.getContext('2d')!,
-    w = c.width,
-    h = c.height,
-    k = mini ? w / 150 : (w / 500) * view.zoom
-  b.save()
-  b.clearRect(0, 0, w, h)
-  b.fillStyle = '#102438'
-  b.fillRect(0, 0, w, h)
-  b.translate(w / 2, h / 2)
-  b.scale(k, -k)
-  if (mini) b.rotate(s.yaw)
-  b.translate(mini ? -s.x : -view.x, mini ? -s.z : -view.z)
-  function line(points: number[][], color: string, size: number) {
-    b.beginPath()
-    for (let [x, z] of points) b.lineTo(x, z)
-    b.strokeStyle = color
-    b.lineWidth = size
-    b.stroke()
-  }
-  function dot(x: number, z: number, r: number, c: string) {
-    b.beginPath()
-    b.arc(x, z, r, 0, 7)
-    b.fillStyle = c
-    b.fill()
-  }
-  function text(x: number, z: number, str: string, c = '#edfaff', size = 8) {
-    b.save()
-    b.translate(x, z)
-    b.scale(1, -1)
-    b.font = 'bold ' + (size * 1.32) / Math.sqrt(view.zoom) + 'px Barlow'
-    b.textAlign = 'center'
-    b.strokeStyle = '#081826'
-    b.lineWidth = 2.8
-    b.strokeText(str, 0, 0)
-    b.fillStyle = c
-    b.fillText(str, 0, 0)
-    b.restore()
-  }
-  b.fillStyle = '#1f3e53'
-  b.fillRect(-225, -350, 450, 296)
-  for (let i = -350; i < -56; i += 14)
-    line(
-      Array.from({ length: 51 }, (_, n) => [n * 10 - 250, i + 8 * sin(n * 0.49 + i * 0.02)]),
-      '#33546d',
-      0.68,
-    )
-  for (let a of g.world.trunks) dot(a.x, a.z, 2.7, '#1b3644')
-  for (let z of rows)
-    line(
-      [
-        [-177, z],
-        [178, z],
-      ],
-      '#5b7185',
-      9,
-    )
-  for (let x of cols)
-    line(
-      [
-        [x, -38],
-        [x, 164],
-      ],
-      '#5b7185',
-      9,
-    )
-  for (let i = 0; i < 4; i++)
-    line(
-      Array.from({ length: 128 }, (_, n) => [run(i, -46 - 2 * n), -46 - 2 * n]),
-      ['#6beaa9', '#4699f4', '#aeb6c9', '#bf91ef'][i],
-      3,
-    )
-  line(
-    [
-      [-18, -312],
-      [-18, -38],
-    ],
-    '#ffe9b2',
-    1.8,
-  )
-  b.beginPath()
-  b.ellipse(-151, 136, 68, 47, 0, 0, 7)
-  b.fillStyle = '#378bbb'
-  b.fill()
-  for (let a of g.world.buildings) {
-    b.fillStyle = '#91a8ac'
-    b.fillRect(a.x - a.w / 2, a.z - a.d / 2, a.w, a.d)
-  }
-  b.setLineDash([4, 3])
-  for (let path of [
-    [
-      [-220, -54],
-      [220, -54],
-    ],
-    [
-      [-75, -54],
-      [-75, 190],
-    ],
-    [
-      [90, -54],
-      [90, 190],
-    ],
-    [
-      [-220, 81],
-      [90, 81],
-    ],
-  ])
-    line(path, '#bdd7d68c', 0.75)
-  b.setLineDash([])
-  for (let a of g.world.things)
-    if (a.m?.isEnabled() && (a.kind === 'gift' || g.up(6)))
-      dot(a.x, a.z, mini ? 1.7 : 2.3, a.kind === 'gift' ? '#ef5473' : '#f6b465')
-  const locker = pt('locker')
-  if (!mini || g.status.trackingArmory) {
-    dot(locker.x, locker.z, mini ? 3.7 : 4.4, '#0c2430')
-    const dx = mini ? 2.5 : 3
-    line(
-      [
-        [locker.x - dx, locker.z],
-        [locker.x + dx, locker.z],
-      ],
-      '#66ffe0',
-      2,
-    )
-    line(
-      [
-        [locker.x, locker.z - dx],
-        [locker.x, locker.z + dx],
-      ],
-      '#66ffe0',
-      2,
-    )
-    if (!mini) text(locker.x - 52, locker.z, 'Armory', '#66ffe0', 8)
-  }
-  const dog = g.jax.pos
-  dot(dog.x, dog.z, mini ? 2.25 : 3.8, '#0e2733')
-  dot(dog.x, dog.z, mini ? 1.55 : 2.7, '#65fed2')
-  if (!mini) text(dog.x, dog.z + 5, 'Jax', '#65fed2', 6)
-  for (let a of s.cars) dot(a.x, a.z, mini ? 2 : 3, '#64e4ff')
-  const wanted = g.status.wanted
-  if (s.search && !wanted.spotted && wanted.tier >= 1) {
-    const { x, z } = s.search
-    dot(x, z, wanted.radius, '#ffb94b38')
-    b.strokeStyle = '#ffca69'
-    b.lineWidth = mini ? 1.25 : 0.85
-    b.setLineDash([3, 2])
-    b.stroke()
-    b.setLineDash([])
-    line(
-      [
-        [x - 2, z - 2],
-        [x + 2, z + 2],
-      ],
-      '#ffd481',
-      1.5,
-    )
-    line(
-      [
-        [x - 2, z + 2],
-        [x + 2, z - 2],
-      ],
-      '#ffd481',
-      1.5,
-    )
-  }
-  if (g.up(6) || wanted.tier >= 1)
-    for (const a of g.world.people) {
-      if (a.kind !== 'Patrol' || !a.m.isEnabled()) continue
-      const sees = g.patrols.watching.has(a)
-      const color = sees ? '#ff3c56' : wanted.tier ? '#ffc356' : '#ec7892'
-      const direction = Math.PI / 2 - a.m.rotation.y
-      if (mini && wanted.tier) {
-        b.beginPath()
-        b.moveTo(a.x, a.z)
-        b.arc(a.x, a.z, 14, direction - 0.78, direction + 0.78)
-        b.closePath()
-        b.fillStyle = color + '55'
-        b.fill()
-      }
-      dot(a.x, a.z, mini ? 3.05 : 3.7, '#0c172b')
-      dot(a.x, a.z, mini ? 2.1 : 2.65, color)
-    }
-  if (!mini) {
-    for (let id of [
-      'hq',
-      'lift',
-      'market',
-      'mall',
-      'tree',
-      'station',
-      'ice',
-      'toys',
-      'homes',
-      'auto',
-      'sled',
-      'cache',
-    ]) {
-      let [x, z, name] = positions[id]
-      text(
-        x,
-        z + (id === 'market' ? -23 : id === 'tree' ? 4 : id === 'ice' ? 12 : id === 'homes' ? 16 : 0),
-        name,
-        id === 'hq' ? '#bfff50' : '#fff',
-        9,
-      )
-    }
-    for (let [x, str] of [
-      [0, 'Easy'],
-      [-51, 'Park'],
-      [56, 'Expert'],
-      [-111, 'Ghost'],
-    ] as const)
-      text(x, -152, str, '#ccdeff')
-  }
-  for (let t of g.goals()) {
-    dot(t.x, t.z, mini ? 3.4 : 5.5, '#ffd047')
-    dot(t.x, t.z, 1.6, '#011725')
-  }
-  b.translate(s.x, s.z)
-  b.rotate(s.mode === 'Skis' || s.mode === 'Sled' || s.mode === 'Drive' ? -g.status.heading : -s.yaw)
-  b.beginPath()
-  let n = mini ? 4 : 7
-  b.moveTo(0, n * 1.5)
-  b.lineTo(-n, -n)
-  b.lineTo(0, -n * 0.6)
-  b.lineTo(n, -n)
-  b.closePath()
-  b.lineWidth = 1.5
-  b.strokeStyle = '#000'
-  b.stroke()
-  b.fillStyle = '#c2ff46'
-  b.fill()
-  b.restore()
-}
+export const keyName = (code: string) =>
+  code.startsWith('Arrow')
+    ? code.slice(5)
+    : code.replace('Key', '').replace('Digit', '').replace('Left', '').replace('Right', '')
+export const key = (code: string) => `<kbd>${keyName(code)}</kbd>`
+export const clock = (player: Save) =>
+  [floor(player.hour), floor(player.hour * 60) % 60].map((part) => ('0' + part).slice(-2)).join(':')
 // Side profiles follow the silhouettes and slot colours of the seven models.
 const profiles = [
   'M2 10H18V7H25V9H36V19H25V21H15L11 27H5L8 20H2ZM37 8H43V20H37ZM21 7A5 5 0 0 1 31 7Z',
@@ -316,210 +80,208 @@ const profiles = [
   'M1 10H9L14 7H35V17H28A7 7 0 1 1 14 17H12L8 24H2L6 16H1ZM36 6H42V18H36Z',
   'M2 9H8V6H33V20H19L14 26H6L9 20H2ZM35 4H43V22H35ZM13 1H24V5H13Z',
 ]
-function slots(s: Save, locked: number) {
-  const active = locked >= 0 ? locked : s.weapon
+function slots(player: Save, locked: number) {
+  const active = locked >= 0 ? locked : player.weapon
   const label = active < 0 ? 'Holstered' : guns[active].name + (locked >= 0 ? ' · Locked' : '')
   return (
     '<div class="slotTitle">' +
     label +
     '</div><div class="rail">' +
     guns
-      .map((gun, i) => {
-        const owned = s.owned.includes(i)
+      .map((gun, slot) => {
+        const owned = player.owned.includes(slot)
         const color = '#' + gun.color.toString(16).padStart(6, '0')
-        return `<div class="slot${i === active ? ' selected' : ''}${owned ? '' : ' locked'}" style="--accent:${color}"><span>${i + 1}</span><svg viewBox="0 0 46 28" fill="currentColor"><path d="${profiles[i]}"/></svg><small>${owned ? s.ammo[i] + ' / ' + s.reserve[i] : '–'}</small></div>`
+        return `<div class="slot${slot === active ? ' selected' : ''}${owned ? '' : ' locked'}" style="--accent:${color}"><span>${slot + 1}</span><svg viewBox="0 0 46 28" fill="currentColor"><path d="${profiles[slot]}"/></svg><small>${owned ? player.ammo[slot] + ' / ' + player.reserve[slot] : '–'}</small></div>`
       })
       .join('') +
     '</div>'
   )
 }
-export function makeHUD(g: Game) {
-  const s = g.s,
-    h = $('#hud')
-  h.innerHTML = `<div id="task" class="tag"></div><div id="stats"><div id="alert"></div><div id="vitals"></div></div><div id="slots"></div><div id="danger"></div><div id="cross"></div><div id="labels"></div><div id="interact"></div><div id="radar"><canvas width="360" height="360"></canvas><div id="loc"></div></div><div id="gear"></div><div id="help"></div>`
-  let last = -1
+const kmhPerMeterPerSecond = 3.6
+const tachometer = { idle: 16, range: 66, stepRpm: 100 }
+const radarRefreshSeconds = 0.08
+export function makeHUD(game: Game) {
+  const player = game.state,
+    hud = $('#hud')
+  hud.innerHTML = `<div id="task" class="tag"></div><div id="stats"><div id="alert"></div><div id="vitals"></div></div><div id="slots"></div><div id="danger"></div><div id="cross"></div><div id="labels"></div><div id="interact"></div><div id="radar"><canvas width="360" height="360"></canvas><div id="loc"></div></div><div id="gear"></div><div id="help"></div>`
+  let lastRadarTime = -1
   const set = (id: string, str: string) => {
-    const a = $(id)
-    if (a.dataset.v !== str) {
-      a.innerHTML = str
-      a.dataset.v = str
+    const element = $(id)
+    if (element.dataset.v !== str) {
+      element.innerHTML = str
+      element.dataset.v = str
     }
   }
-  return () => {
-    let j = s.job,
-      k = s.settings.keys,
-      t = g.status
-    const bind = (name: string) => key(k[name])
+
+  const bind = (name: string) => key(player.settings.keys[name])
+  type Status = Game['status']
+
+  function updateTask() {
+    const job = player.job
+    const operation = job ? ops[job.id] : undefined
+    const objective =
+      job && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
+        ? game.goals()[0]?.label
+        : game.objective()
     set(
       '#task',
-      `<b>${bind('Operations')} ${j ? ops[j.id][0] : 'Operations'} ${j?.time ? ' · ' + Math.ceil(j.time) + 's' : ''}</b><div>${j && [1, 2, 5, 11, 13, 8].includes(j.id) && j.step >= [0, 3, 2, 0, 0, 3, 0, 0, 3, 0, 0, 4, 0, 1][j.id] ? g.goals()[0]?.label : g.objective()}</div>`,
+      `<b>${bind('Operations')} ${operation?.name ?? 'Operations'} ${job?.time ? ' · ' + Math.ceil(job.time) + 's' : ''}</b><div>${objective}</div>`,
     )
-    const w = t.wanted
-    const report = w.arrest
+  }
+
+  function updateWanted(status: Status) {
+    const wanted = status.wanted
+    const report = wanted.arrest
       ? 'Arresting · Move away'
-      : w.spotted
-        ? w.tier === 1
+      : wanted.spotted
+        ? wanted.tier === 1
           ? 'Patrol closing in'
           : 'Break sight'
-        : w.hiding
+        : wanted.hiding
           ? 'Hiding'
           : 'Searching'
-    const state = !w.spotted ? 'search' : w.arrest || w.tier >= 2 ? 'danger' : 'watch'
+    const state = !wanted.spotted ? 'search' : wanted.arrest || wanted.tier >= 2 ? 'danger' : 'watch'
     set(
       '#alert',
-      w.tier
-        ? `<div class="alert ${state}"><div>${icon(w.spotted ? 'eye' : 'search')} ${tiers[w.tier]}<span>${w.tier}/5</span></div><div class="report">${report}<span>${w.spotted ? '' : w.remaining + 's'}</span></div><div class="reason">${w.reason}</div>${w.spotted && !w.arrest ? '' : '<i></i>'}</div>`
-        : w.cleared
+      wanted.tier
+        ? `<div class="alert ${state}"><div>${icon(wanted.spotted ? 'eye' : 'search')} ${tiers[wanted.tier]}<span>${wanted.tier}/${maxHeat}</span></div><div class="report">${report}<span>${wanted.spotted ? '' : wanted.remaining + 's'}</span></div><div class="reason">${wanted.reason}</div>${wanted.spotted && !wanted.arrest ? '' : '<i></i>'}</div>`
+        : wanted.cleared
           ? '<div class="clear">Patrol clear</div>'
           : '',
     )
-    $('#alert').style.setProperty('--progress', String(w.arrest || w.progress))
+    $('#alert').style.setProperty('--progress', String(wanted.arrest || wanted.progress))
+  }
+
+  function updateVitals(status: Status) {
     const rail = $('#slots')
-    if (t.preview > 0) set('#slots', slots(s, t.lockedSlot))
-    rail.style.opacity = String(clamp(t.preview * 5))
-    $('#help').style.visibility = t.preview > 0 ? 'hidden' : ''
+    if (status.preview > 0) set('#slots', slots(player, status.lockedSlot))
+    rail.style.opacity = String(clamp(status.preview * 5))
+    $('#help').style.visibility = status.preview > 0 ? 'hidden' : ''
     set(
       '#vitals',
-      `<div class="canes">${Array.from({ length: 5 }, (_, i) => `<span style="opacity:${i < s.heat ? 1 : 0.29}">${icon('cane')}</span>`).join('')}</div><div class="health">${icon('heart')} ${round(s.hp)} <i style="--hp:${s.hp}%"></i></div><div>${icon('gift')}  ${s.bag}/${g.capacity()} Gifts　${icon('bolt')} ${s.credits} Bolts</div>`,
+      `<div class="canes">${Array.from({ length: maxHeat }, (_, index) => `<span style="opacity:${index < player.heat ? 1 : 0.29}">${icon('cane')}</span>`).join('')}</div><div class="health">${icon('heart')} ${round(player.hp)} <i style="--hp:${player.hp}%"></i></div><div>${icon('gift')}  ${player.bag}/${game.capacity()} Gifts　${icon('bolt')} ${player.credits} Bolts</div>`,
     )
-    $('#danger').style.opacity = String(t.flash * 2)
-    $('#cross').className = t.fatalHit
+    $('#danger').style.opacity = String(status.flash * 2)
+    $('#cross').className = status.fatalHit
       ? 'fatal'
-      : t.hit
+      : status.hit
         ? 'hit'
-        : t.switching || t.reload
+        : status.switching || status.reload
           ? 'busy'
-          : s.weapon >= 0
+          : player.weapon >= 0
             ? 'armed'
             : ''
-    set('#interact', t.prompt && !t.engine ? bind('Interact') + ' ' + t.prompt : '')
-    const sliding = s.mode === 'Skis' || s.mode === 'Sled'
-    const title =
-      s.weapon >= 0
-        ? guns[s.weapon].name
-        : g.car()
-          ? 'Snowmobile'
-          : s.mode === 'Boots'
-            ? s.bag
-              ? 'Present'
-              : 'Holstered'
-            : s.mode === 'Sled'
-              ? s.comet
-                ? 'Comet sled'
-                : 'Freighter sled'
-              : s.mode
-    const movement = round(t.speed * 3.6) + ' km/h · ' + surface(s.x, s.z)
-    const detail =
-      s.weapon >= 0
-        ? t.reload > 0
-          ? 'Reloading · ' + Math.ceil(t.reload * 10) / 10 + 's'
-          : !s.ammo[s.weapon] && !s.reserve[s.weapon]
-            ? 'Empty · Free Armory refill'
-            : s.ammo[s.weapon] +
-              ' loaded　' +
-              s.reserve[s.weapon] +
-              ' reserve' +
-              (!s.ammo[s.weapon] ? '　' + bind('Reload') + ' Reload' : '')
-        : s.mode === 'Boots'
-          ? s.bag
-            ? bind('Deposit') + ' Transfer · ' + bind('Drop') + ' Return'
-            : bind('Holster') + ' Draw · 1–7 Select'
-          : movement
-    const extra = g.car()
-      ? 'Hull ' + g.car().hp + '% · Cargo ' + g.car().load + '/' + g.cargoLimit()
-      : sliding && s.weapon >= 0
-        ? s.mode + ' · ' + movement
+    set('#interact', status.prompt && !status.engine ? bind('Interact') + ' ' + status.prompt : '')
+  }
+
+  function gearTitle() {
+    if (player.weapon >= 0) return guns[player.weapon].name
+    if (game.car()) return 'Snowmobile'
+    if (player.mode === 'Boots') return player.bag ? 'Present' : 'Holstered'
+    if (player.mode === 'Sled') return player.comet ? 'Comet sled' : 'Freighter sled'
+    return player.mode
+  }
+
+  function gearDetail(status: Status, movement: string) {
+    const { weapon, ammo, reserve } = player
+    if (weapon < 0) {
+      if (player.mode !== 'Boots') return movement
+      return player.bag
+        ? bind('Deposit') + ' Transfer · ' + bind('Drop') + ' Return'
+        : bind('Holster') + ' Draw · 1–7 Select'
+    }
+    if (status.reload > 0) return 'Reloading · ' + Math.ceil(status.reload * 10) / 10 + 's'
+    if (!ammo[weapon] && !reserve[weapon]) return 'Empty · Free Armory refill'
+    const hint = ammo[weapon] ? '' : '　' + bind('Reload') + ' Reload'
+    return ammo[weapon] + ' loaded　' + reserve[weapon] + ' reserve' + hint
+  }
+
+  function controlHints(status: Status, sliding: boolean) {
+    if (player.weapon >= 0 && !sliding)
+      return `Wheel Switch　${bind('Reload')} Reload　${bind('Holster')} Holster　${bind('Inventory')} Gear`
+    if (status.engine)
+      return `${bind('Forward')} Throttle　${bind('Left')}${bind('Right')} Steer　${bind('Back')} Reverse　${bind('Jump')} Brake　${bind('Interact')} Exit`
+    if (sliding)
+      return `${bind('Left')}${bind('Right')} Carve　${bind('Back')} Brake　${bind('Jump')} Jump　${bind(player.mode)} Boots　${bind('Pause')} Pause`
+    return `${bind('Skis')} Skis　${bind('Sled')} Sled　${bind('Map')} Map　${bind('Inventory')} Gear　${bind('Jax')} Jax　${bind('Recall')} Lodge　${bind('Pause')} Pause`
+  }
+
+  function updateGear(status: Status) {
+    const sliding = player.mode === 'Skis' || player.mode === 'Sled'
+    const movement =
+      round(status.speed * kmhPerMeterPerSecond) + ' km/h · ' + surface(player.x, player.z)
+
+    const title = gearTitle()
+    const detail = gearDetail(status, movement)
+    const extra = game.car()
+      ? 'Hull ' + game.car().hp + '% · Cargo ' + game.car().load + '/' + game.cargoLimit()
+      : sliding && player.weapon >= 0
+        ? player.mode + ' · ' + movement
         : ''
-    const tach = t.engine
-      ? `<div class="tach"><span><i style="width:${round(100 * t.engine.rev)}%"></i></span>${t.air ? 'Airborne' : (16 + round(t.engine.rev * 66)) * 100 + ' rpm'}</div>`
+    const tach = status.engine
+      ? `<div class="tach"><span><i style="width:${round(100 * status.engine.rev)}%"></i></span>${status.air ? 'Airborne' : (tachometer.idle + round(status.engine.rev * tachometer.range)) * tachometer.stepRpm + ' rpm'}</div>`
       : ''
     set('#gear', `<b>${title}</b><div>${detail}</div>${tach}${extra}`)
-    set(
-      '#help',
-      s.weapon >= 0 && !sliding
-        ? 'Wheel Switch　' +
-            bind('Reload') +
-            ' Reload　' +
-            bind('Holster') +
-            ' Holster　' +
-            bind('Inventory') +
-            ' Gear'
-        : t.engine
-          ? bind('Forward') +
-            ' Throttle　' +
-            bind('Left') +
-            bind('Right') +
-            ' Steer　' +
-            bind('Back') +
-            ' Reverse　' +
-            bind('Jump') +
-            ' Brake　' +
-            bind('Interact') +
-            ' Exit'
-          : s.mode === 'Skis' || s.mode === 'Sled'
-            ? bind('Left') +
-              bind('Right') +
-              ' Carve　' +
-              bind('Back') +
-              ' Brake　' +
-              bind('Jump') +
-              ' Jump　' +
-              (s.mode === 'Skis' ? bind('Skis') : bind('Sled')) +
-              ' Boots　' +
-              bind('Pause') +
-              ' Pause'
-            : bind('Skis') +
-              ' Skis　' +
-              bind('Sled') +
-              ' Sled　' +
-              bind('Map') +
-              ' Map　' +
-              bind('Inventory') +
-              ' Gear　' +
-              bind('Jax') +
-              ' Jax　' +
-              bind('Recall') +
-              ' Lodge　' +
-              bind('Pause') +
-              ' Pause',
-    )
-    set('#loc', districts[district(s.x, s.z)] + ' · ' + clock(s))
-    if (s.elapsed - last > 0.08 || last < 0) {
-      map($('#radar canvas') as HTMLCanvasElement, g, true)
-      last = s.elapsed
+
+    set('#help', controlHints(status, sliding))
+  }
+  function updateRadar() {
+    set('#loc', districts[district(player.x, player.z)] + ' · ' + clock(player))
+    if (player.elapsed - lastRadarTime > radarRefreshSeconds || lastRadarTime < 0) {
+      map($('#radar canvas') as HTMLCanvasElement, game, true)
+      lastRadarTime = player.elapsed
     }
+  }
+  function updateLabels(status: Status) {
+    const job = player.job
     let labels = '',
-      goals = g.goals().sort((a, b) => dist(a, s) - dist(b, s)),
+      goals = game.goals().sort((first, second) => dist(first, player) - dist(second, player)),
       focus = goals[0]
-    function label(a: Point, name: string, height: number, mark = false, sign = false) {
-      let d = dist(a, s),
-        angle = wrap(toward(s, a) - s.yaw),
-        dy = ground(a.x, a.z) + height - t.eye
-      const scale = innerHeight / (2 * Math.tan(t.fov * 0.5))
-      let z = d * cos(angle) * cos(s.pitch) - dy * sin(s.pitch)
-      let x = innerWidth / 2 + (scale * d * sin(angle)) / z,
-        y = innerHeight / 2 - (scale * (dy * cos(s.pitch) + d * cos(angle) * sin(s.pitch))) / z
+    function label(point: Point, name: string, height: number, mark = false, sign = false) {
+      let distance = dist(point, player),
+        angle = wrap(toward(player, point) - player.yaw),
+        dy = ground(point.x, point.z) + height - status.eye
+      const scale = innerHeight / (2 * Math.tan(status.fov * 0.5))
+      let z = distance * cos(angle) * cos(player.pitch) - dy * sin(player.pitch)
+      let x = innerWidth / 2 + (scale * distance * sin(angle)) / z,
+        y =
+          innerHeight / 2 -
+          (scale * (dy * cos(player.pitch) + distance * cos(angle) * sin(player.pitch))) / z
       let off = z <= 0 || x < 64 || x > innerWidth - 64
-      if (!mark && (off || y < 0 || y > innerHeight || d < 2)) return
+      if (!mark && (off || y < 0 || y > innerHeight || distance < 2)) return
       if (off) x = angle < 0 ? 72 : innerWidth - 72
-      labels += `<span class="${mark ? 'target' : name === 'Jax' ? 'dogTag' : sign ? 'sign' : 'marker'}" style="left:${round(x)}px;top:${round(off ? innerHeight * 0.46 : clamp(y, 100, innerHeight - 76))}px">${off && angle < 0 ? '◀ ' : ''}${name}${!sign ? ' · ' + round(d) + 'm' : ''}${off && angle > 0 ? ' ▶' : ''}</span>`
+      labels += `<span class="${mark ? 'target' : name === 'Jax' ? 'dogTag' : sign ? 'sign' : 'marker'}" style="left:${round(x)}px;top:${round(off ? innerHeight * 0.46 : clamp(y, 100, innerHeight - 76))}px">${off && angle < 0 ? '◀ ' : ''}${name}${!sign ? ' · ' + round(distance) + 'm' : ''}${off && angle > 0 ? ' ▶' : ''}</span>`
     }
-    if (dist(s, g.jax.pos) < 10 && !t.engine && s.weapon < 0 && t.speed < 7)
-      label(g.jax.pos, 'Jax', s.jaxFollowing ? 1.04 : 1.28, false, true)
+    if (dist(player, game.jax.pos) < 10 && !status.engine && player.weapon < 0 && status.speed < 7)
+      label(game.jax.pos, 'Jax', player.jaxFollowing ? 1.04 : 1.28, false, true)
     if (focus) label(focus, focus.label, 3.3, true)
     const locker = pt('locker')
-    if (t.trackingArmory && dist(s, locker) > 3.6) label(locker, 'Armory · Free ammo', 2.65, true)
+    if (status.trackingArmory && dist(player, locker) > facilityRange)
+      label(locker, 'Armory · Free ammo', 2.65, true)
 
-    for (let a of g.world.things) {
+    for (let item of game.world.things) {
       if (
-        dist(s, a) < (a.kind === 'door' ? 32 : 19) &&
-        ['facility', 'door', 'lift'].includes(a.kind) &&
-        a.id !== focus?.id &&
-        !(a.id === 'locker' && (t.trackingArmory || dist(s, locker) < 3.6 || s.z > -317))
+        dist(player, item) < (item.kind === 'door' ? 32 : 19) &&
+        ['facility', 'door', 'lift'].includes(item.kind) &&
+        item.id !== focus?.id &&
+        !(
+          item.id === 'locker' &&
+          (status.trackingArmory || dist(player, locker) < facilityRange || player.z > -317)
+        )
       )
-        label(a, a.name, a.kind === 'door' ? 3.75 : 2.65, false, a.kind === 'door')
+        label(item, item.name, item.kind === 'door' ? 3.75 : 2.65, false, item.kind === 'door')
     }
-    if (!j && !s.waypoint && !t.trackingArmory && s.z < -200) label(pt('tree'), 'Starfall Square', 79)
+    if (!job && !player.waypoint && !status.trackingArmory && player.z < -200)
+      label(pt('tree'), 'Starfall Square', 79)
     set('#labels', labels)
+  }
+  return () => {
+    const status = game.status
+    updateTask()
+    updateWanted(status)
+    updateVitals(status)
+    updateGear(status)
+    updateRadar()
+    updateLabels(status)
   }
 }

@@ -4,9 +4,9 @@ const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 })
-const p = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
 // Tap the actual mix sent to Chrome's audio output, including on muted CI hosts.
-await p.addInitScript(() => {
+await page.addInitScript(() => {
   const start = AudioBufferSourceNode.prototype.start
   window.activeLoops = []
   AudioBufferSourceNode.prototype.start = function (...args) {
@@ -22,131 +22,159 @@ await p.addInitScript(() => {
       window.mixLevel = () => {
         if (meter.context.state === 'suspended') return 0
         meter.getFloatTimeDomainData(samples)
-        return samples.reduce((m, s) => Math.max(m, Math.abs(s)), 0)
+        return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
       }
     }
     return connect.call(this, node, ...args)
   }
 })
-let errors = []
-p.on('pageerror', (e) => {
-  errors.push(e.stack)
-  console.log(e.stack)
+const errors = []
+page.on('pageerror', (error) => {
+  errors.push(error.stack)
+  console.log(error.stack)
 })
-p.on('console', (m) => {
-  if (['error', 'warning'].includes(m.type())) console.log(m.text().slice(0, 500))
+page.on('console', (message) => {
+  if (['error', 'warning'].includes(message.type())) console.log(message.text().slice(0, 500))
 })
-p.setDefaultTimeout(16000)
-const wait = (t) => p.waitForTimeout(t)
-const shot = async (n) => {
-  await wait(600)
-  await p.screenshot({ path: 'test-' + n + '.png', timeout: 10000 })
+const timing = {
+  actionMs: 16000,
+  menuMs: 950,
+  loadMs: 1500,
+  captureMs: 600,
+  screenshotMs: 10000,
+  lookMs: 550,
+  holsterMs: 350,
+  afterSwitchMs: 420,
+  downhillMs: 2600,
 }
-const press = (k) => p.keyboard.press(k)
-try {
-  await p.goto('http://127.0.0.1:5173/')
-  await p.waitForSelector('nav')
-  await wait(950)
+const downhillDashId = 7
+page.setDefaultTimeout(timing.actionMs)
+const wait = (milliseconds) => page.waitForTimeout(milliseconds)
+const shot = async (name) => {
+  await wait(timing.captureMs)
+  await page.screenshot({ path: 'test-' + name + '.png', timeout: timing.screenshotMs })
+}
+const press = (key) => page.keyboard.press(key)
+
+async function configureAndStart() {
+  await page.goto('http://127.0.0.1:5173/')
+  await page.waitForSelector('nav')
+  await wait(timing.menuMs)
   await shot('menu')
-  await p.click('[data-do=Controls]')
-  await p.click('[data-do=bind-Crouch]')
+  await page.click('[data-do=Controls]')
+  await page.click('[data-do=bind-Crouch]')
   await press('v')
   await press('Escape')
-  await p.click('[data-do=Settings]')
-  await p.check('#reduced')
+  await page.click('[data-do=Settings]')
+  await page.check('#reduced')
   await press('Escape')
-  await p.click('.primary')
-  await wait(1500)
-  console.log(await p.locator('body').innerText())
+  await page.click('.primary')
+  await wait(timing.loadMs)
+  console.log(await page.locator('body').innerText())
   await shot('start')
-  await p.waitForSelector('.dogTag')
+}
+
+async function checkJaxAndWaypoint() {
+  await page.waitForSelector('.dogTag')
   await press('j')
-  await p.waitForSelector('.dogTag', { state: 'hidden' })
+  await page.waitForSelector('.dogTag', { state: 'hidden' })
   await press('i')
   await shot('inventory')
-  await p.click('[data-do=armory]')
-  await p.waitForFunction(() => document.querySelector('#labels')?.textContent.includes('Free ammo'))
+  await page.click('[data-do=armory]')
+  await page.waitForFunction(() => document.querySelector('#labels')?.textContent.includes('Free ammo'))
   await press('i')
-  await p.click('[data-do=armory]')
-  await p.waitForFunction(() => !document.querySelector('#labels')?.textContent.includes('Free ammo'))
+  await page.click('[data-do=armory]')
+  await page.waitForFunction(() => !document.querySelector('#labels')?.textContent.includes('Free ammo'))
   await press('i')
-  await p.click('[data-do=jax]')
-  await p.getByText('Jax · Following', { exact: false }).first().waitFor()
+  await page.click('[data-do=jax]')
+  await page.getByText('Jax · Following', { exact: false }).first().waitFor()
   await press('Escape')
-  await p.waitForSelector('.dogTag')
-  const view = () => p.locator('#labels').innerHTML()
+  await page.waitForSelector('.dogTag')
+}
+
+async function checkMouseAndWeapons() {
+  const view = () => page.locator('#labels').innerHTML()
   const before = await view()
-  await p.mouse.move(700, 350)
-  await p.mouse.move(755, 361)
-  await wait(550)
+  await page.mouse.move(700, 350)
+  await page.mouse.move(755, 361)
+  await wait(timing.lookMs)
   assert.notEqual(before, await view(), 'mouse did not look around')
-  await p.mouse.down()
-  await p.mouse.up()
-  await p.mouse.down({ button: 'right' })
-  await p.mouse.up({ button: 'right' })
-  await wait(350)
-  assert.match(await p.locator('#gear').innerText(), /holstered/i)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  await wait(timing.holsterMs)
+  assert.match(await page.locator('#gear').innerText(), /holstered/i)
   await press('1')
-  await p.mouse.down({ button: 'right' })
-  await p.waitForFunction(() => document.querySelector('#gear').textContent.includes('Snowball'))
+  await page.mouse.down({ button: 'right' })
+  await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('Snowball'))
   await shot('aim')
-  await p.mouse.up({ button: 'right' })
-  await p.mouse.down()
-  await p.mouse.up()
-  await p.waitForFunction(() => document.querySelector('#gear').textContent.includes('7 loaded'))
-  assert.match(await p.locator('#alert').innerText(), /1\/5/)
-  await p.mouse.wheel(0, 100)
-  await p.waitForFunction(() => document.querySelector('#gear').textContent.includes('Peppermint'))
+  await page.mouse.up({ button: 'right' })
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('7 loaded'))
+  assert.match(await page.locator('#alert').innerText(), /1\/5/)
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('Peppermint'))
   await shot('switch')
-  assert.equal(await p.locator('.slot.selected span').textContent(), '2')
+  assert.equal(await page.locator('.slot.selected span').textContent(), '2')
   await press('7')
-  await p.waitForSelector('.selected.locked')
-  assert.match(await p.locator('#gear').innerText(), /peppermint/i)
+  await page.waitForSelector('.selected.locked')
+  assert.match(await page.locator('#gear').innerText(), /peppermint/i)
   await press('h')
-  await p.waitForFunction(() => document.querySelector('#gear').textContent.includes('Holstered'))
+  await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('Holstered'))
   await press('h')
-  await p.waitForFunction(() => document.querySelector('#gear').textContent.includes('Peppermint'))
+  await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('Peppermint'))
   await press('h')
-  await p.mouse.down()
-  await p.mouse.up()
-  await wait(420)
-  assert.match(await p.locator('#gear').innerText(), /holstered/i)
+  await page.mouse.down()
+  await page.mouse.up()
+  await wait(timing.afterSwitchMs)
+  assert.match(await page.locator('#gear').innerText(), /holstered/i)
+}
+
+async function checkSkiAudio() {
   await press('q')
-  await p.keyboard.down('w')
-  await wait(2600)
-  await p.waitForFunction(() => window.mixLevel?.() > 0.003)
-  console.log('Active snow audio peak', await p.evaluate(() => window.mixLevel()))
-  await p.keyboard.up('w')
+  await page.keyboard.down('w')
+  await wait(timing.downhillMs)
+  await page.waitForFunction(() => window.mixLevel?.() > 0.003)
+  console.log('Active snow audio peak', await page.evaluate(() => window.mixLevel()))
+  await page.keyboard.up('w')
   await shot('run')
   await press('m')
   await shot('map')
-  await p.waitForFunction(() => window.mixLevel?.() === 0)
+  await page.waitForFunction(() => window.mixLevel?.() === 0)
   console.log('Verified mouse look, aim, quick shot, skiing audio, and silence on pause')
-  const click = (a) => p.click('[data-do="' + a + '"]')
+}
+
+async function checkCheckpoint() {
+  const click = (action) => page.click('[data-do="' + action + '"]')
   await click('Operations')
   await shot('ops')
-  await click('job-7')
-  await p.locator('#task').getByText('Downhill Dash', { exact: false }).waitFor()
+  await click('job-' + downhillDashId)
+  await page.locator('#task').getByText('Downhill Dash', { exact: false }).waitFor()
   await press('p')
   await click('save')
-  const manual = await p.evaluate(() => JSON.parse(localStorage.getItem('frostfall-v1manual')))
-  assert.equal(manual.job.id, 7)
+  const manual = await page.evaluate(() => JSON.parse(localStorage.getItem('frostfall-v1manual')))
+  assert.equal(manual.job.id, downhillDashId)
   assert.equal(manual.settings.keys.Crouch, 'KeyV')
   assert.equal(manual.settings.reduced, true)
   await click('play')
   await press('f')
-  await p.waitForFunction(() =>
+  await page.waitForFunction(() =>
     document.querySelector('#gear')?.textContent.toLowerCase().includes('sled'),
   )
   await press('p')
   await click('load')
-  await p.waitForSelector('.primary')
-  assert.match(await p.locator('.primary').innerText(), /continue/i)
-  await p.click('.primary')
-  await p.waitForFunction(() => document.querySelector('#gear')?.textContent.includes('Skis'))
+  await page.waitForSelector('.primary')
+  assert.match(await page.locator('.primary').innerText(), /continue/i)
+  await page.click('.primary')
+  await page.waitForFunction(() => document.querySelector('#gear')?.textContent.includes('Skis'))
   await shot('resume')
+}
+
+async function checkArmory() {
   // Refill at the physical locker without opening any menu.
-  await p.addInitScript(() => {
+  await page.addInitScript(() => {
     if (sessionStorage.getItem('armoryTest')) return
     sessionStorage.setItem('armoryTest', '1')
     const id = 'frostfall-v1auto'
@@ -168,21 +196,24 @@ try {
     state.reserve[0] = 0
     localStorage.setItem(id, JSON.stringify(state))
   })
-  await p.reload()
-  await p.click('.primary')
-  await p.waitForFunction(() => document.querySelector('#interact')?.textContent.includes('Refill'))
+  await page.reload()
+  await page.click('.primary')
+  await page.waitForFunction(() => document.querySelector('#interact')?.textContent.includes('Refill'))
   await shot('locker')
   await press('e')
-  await p.waitForFunction(
+  await page.waitForFunction(
     () =>
       document.querySelector('#gear').textContent.includes('8 loaded') &&
       document.querySelector('#toast').textContent.includes('rounds'),
   )
   await shot('refill')
-  assert.equal(await p.locator('#menu').isVisible(), false)
+  assert.equal(await page.locator('#menu').isVisible(), false)
   await press('p')
+}
+
+async function checkWanted() {
   // Face an officer in town and verify the pursuit and search cues.
-  await p.addInitScript(() => {
+  await page.addInitScript(() => {
     if (sessionStorage.getItem('staged')) return
     sessionStorage.setItem('staged', '1')
     const id = 'frostfall-v1auto'
@@ -203,25 +234,28 @@ try {
     state.settings.reduced = false
     localStorage.setItem(id, JSON.stringify(state))
   })
-  await p.reload()
-  await p.click('.primary')
-  await p.waitForSelector('#alert .danger')
+  await page.reload()
+  await page.click('.primary')
+  await page.waitForSelector('#alert .danger')
   await press('4')
-  await p.waitForFunction(() => document.querySelector('#alert').textContent.includes('Arresting'))
-  assert.doesNotMatch(await p.locator('#interact').innerText(), /talk to patrol/i)
+  await page.waitForFunction(() => document.querySelector('#alert').textContent.includes('Arresting'))
+  assert.doesNotMatch(await page.locator('#interact').innerText(), /talk to patrol/i)
   await shot('wanted')
-  assert.equal(await p.locator('.slot.selected span').textContent(), '4')
-  await p.mouse.down()
-  await p.mouse.up()
-  await p.waitForFunction(() =>
+  assert.equal(await page.locator('.slot.selected span').textContent(), '4')
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForFunction(() =>
     document.querySelector('#alert').textContent.toLowerCase().includes('killed'),
   )
-  assert.match(await p.locator('#alert').innerText(), /3\/5/)
+  assert.match(await page.locator('#alert').innerText(), /3\/5/)
   await shot('search')
   await press('p')
+}
+
+async function checkSnowmobile() {
   // Use a disposable save beside the summit machine. Test actual decoded
   // loop playback rates and the rendered driver's view on entering it.
-  await p.addInitScript(() => {
+  await page.addInitScript(() => {
     const id = 'frostfall-v1auto'
     const state = JSON.parse(localStorage.getItem(id))
     Object.assign(state, {
@@ -237,50 +271,68 @@ try {
     state.settings.reduced = false
     localStorage.setItem(id, JSON.stringify(state))
   })
-  await p.reload()
-  await p.click('.primary')
-  await p.waitForFunction(() => document.querySelector('#interact')?.textContent.includes('Snowmobile'))
+  await page.reload()
+  await page.click('.primary')
+  await page.waitForFunction(() =>
+    document.querySelector('#interact')?.textContent.includes('Snowmobile'),
+  )
   await press('e')
-  await p.waitForFunction(
+  await page.waitForFunction(
     () =>
       window.activeLoops.length === 4 && document.querySelector('.tach') && window.mixLevel() > 0.003,
   )
   // Identify the two 3.9 s motor clips independently of fetch order.
-  await p.evaluate(() => {
+  await page.evaluate(() => {
+    const clipSeconds = 3.9,
+      toleranceSeconds = 0.03
     window.motorRates = () =>
       window.activeLoops
-        .filter((l) => Math.abs(l.buffer.duration - 3.9) < 0.03)
-        .map((l) => l.playbackRate.value)
+        .filter((loop) => Math.abs(loop.buffer.duration - clipSeconds) < toleranceSeconds)
+        .map((loop) => loop.playbackRate.value)
   })
-  await p.waitForFunction(() => window.motorRates().some((rate) => rate < 0.51))
-  const rates = () => p.evaluate(() => window.motorRates())
+  await page.waitForFunction(() => window.motorRates().some((rate) => rate < 0.51))
+  const rates = () => page.evaluate(() => window.motorRates())
   await shot('snowmobile')
   const look = (movementX, movementY) =>
-    p.locator('#world').dispatchEvent('mousemove', { movementX, movementY })
+    page.locator('#world').dispatchEvent('mousemove', { movementX, movementY })
   await look(0, 1300)
   await shot('snowmobile-down')
   await look(870, 0)
   await shot('snowmobile-back')
-  await p.mouse.click(640, 360, { button: 'middle' })
+  await page.mouse.click(640, 360, { button: 'middle' })
   const idle = await rates()
   assert.equal(idle.length, 2)
-  await p.keyboard.down('w')
-  await p.waitForFunction(
+  await page.keyboard.down('w')
+  await page.waitForFunction(
     () =>
       document.querySelector('.tach i')?.style.width &&
       parseInt(document.querySelector('.tach i').style.width) > 55,
   )
-  await p.waitForFunction(
-    (start) => window.motorRates().every((rate, i) => rate > start[i] + 0.18),
+  await page.waitForFunction(
+    (start) => window.motorRates().every((rate, index) => rate > start[index] + 0.18),
     idle,
   )
   await shot('power')
   const power = await rates()
-  await p.keyboard.up('w')
+  await page.keyboard.up('w')
   console.log('Loop rates at idle and on throttle', idle, power)
-  await p.waitForFunction((high) => window.motorRates().every((rate, i) => rate < high[i] - 0.1), power)
+  await page.waitForFunction(
+    (high) => window.motorRates().every((rate, index) => rate < high[index] - 0.1),
+    power,
+  )
   await press('p')
-  await p.waitForFunction(() => window.mixLevel?.() === 0)
+  await page.waitForFunction(() => window.mixLevel?.() === 0)
+}
+
+try {
+  await configureAndStart()
+  await checkJaxAndWaypoint()
+  await checkMouseAndWeapons()
+  await checkSkiAudio()
+  await checkCheckpoint()
+  await checkArmory()
+  await checkWanted()
+  await checkSnowmobile()
   assert.deepEqual(errors, [])
   console.log('Passed UI, settings, bindings, missions and manual checkpoint restore')
 } finally {

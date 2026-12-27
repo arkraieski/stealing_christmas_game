@@ -1,11 +1,11 @@
 export const { sin, cos, abs, hypot, min, max, PI, sqrt, atan2, round, floor } = Math
-export const clamp = (n: number, l = 0, h = 1) => min(h, max(l, n))
+export const clamp = (value: number, lower = 0, upper = 1) => min(upper, max(lower, value))
 export type Point = { x: number; z: number }
-export const dist = (a: Point, b: Point) => hypot(a.x - b.x, a.z - b.z)
-export const toward = (a: Point, b: Point) => atan2(b.x - a.x, b.z - a.z)
-export const wrap = (n: number) => atan2(sin(n), cos(n))
-export function rng(s: number) {
-  return () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296
+export const dist = (start: Point, end: Point) => hypot(start.x - end.x, start.z - end.z)
+export const toward = (start: Point, end: Point) => atan2(end.x - start.x, end.z - start.z)
+export const wrap = (value: number) => atan2(sin(value), cos(value))
+export function rng(seed: number) {
+  return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
 export const districts = [
   'Frostpeak',
@@ -15,46 +15,95 @@ export const districts = [
   'Parcel Point',
   'Mirror Lake',
 ]
+// Coordinates are metres. Uphill is negative Z.
+export const chairlift = {
+  centerX: -18,
+  topZ: -312,
+  baseZ: -38,
+  laneOffset: 2,
+  height: 8,
+  spans: 10,
+  chairs: 13,
+  spacing: 42,
+  cableSpeed: 5,
+  riderSpeed: 22,
+  exitOffset: 2,
+}
+export const liftLength = chairlift.baseZ - chairlift.topZ
+export const mirrorLake = { x: -151, z: 136, radiusX: 68, radiusZ: 47 }
+export const lodge = { halfWidth: 10, backZ: -332, floorEdgeZ: -317.8, roofEdgeZ: -318 }
+export const districtBorders = { summit: -54, west: -75, east: 90, lake: 80, south: 82 }
+export const valleyLimits = { halfWidth: 214, north: -345, south: 190 }
+export const mountain = { baseZ: -45, length: 260, rise: 118, summitZ: -300, transition: 12 }
+const slopeFraction = (z: number) => clamp((mountain.baseZ - z) / mountain.length)
+export const road = { startZ: -38, endZ: 169, halfLength: 180, width: 10, lakeClearance: 1.08 }
+const ramp = { approach: 8, drop: 2, height: 2.4, halfWidth: 7, edge: 2 }
+const valleyRim = { halfWidth: 197, south: 173, north: -348, exponent: 1.28, scale: 0.103 }
 export const home = { x: 0, z: -316 }
 export function district(x: number, z: number) {
-  return z < -54 ? 0 : x < -75 ? (z > 80 ? 5 : 1) : x > 90 ? 4 : z > 82 ? 3 : 2
+  const { summit, west, east, lake, south } = districtBorders
+  if (z < summit) return 0
+  if (x < west) return z > lake ? 5 : 1
+  if (x > east) return 4
+  return z > south ? 3 : 2
 }
-export const lake = (x: number, z: number) => hypot((x + 151) / 68, (z - 136) / 47)
-export const run = (i: number, z: number) => {
-  const t = clamp((-z - 45) / 260)
+export const lake = (x: number, z: number) =>
+  hypot((x - mirrorLake.x) / mirrorLake.radiusX, (z - mirrorLake.z) / mirrorLake.radiusZ)
+export const run = (runIndex: number, z: number) => {
+  const progress = slopeFraction(z)
   return (
-    [0, -46 - 12 * sin(z * 0.04), 56 + 12 * sin(0.051 * z), -100 + 18 * sin(0.06 * z)][i] *
-    clamp(4 * (1 - t))
+    [0, -46 - 12 * sin(z * 0.04), 56 + 12 * sin(0.051 * z), -100 + 18 * sin(0.06 * z)][runIndex] *
+    clamp(4 * (1 - progress))
   )
 }
 export const jumps = [-225, -151, -92]
-export function ground(x: number, z: number) {
-  let t = clamp((-z - 45) / 260),
-    r = clamp((-300 - z) / 12)
-  let h =
-    118 * t +
-    clamp(1 - abs(x - 53) / 47) * sin(PI * t) * 18 -
-    clamp(1 - abs(x + 55) / 45) * sin(PI * t) * 12
-  h += max(0, 1 - r) * sin(x * 0.126) * sin(z * 0.09) * min(2, t * 12) * clamp((abs(x) - 12) / 24)
-  h +=
-    max(0, hypot(max(0, abs(x) - 197), max(0, z - 173), max(0, -z - 348))) ** 1.28 *
-    0.103 *
+function rimHeight(x: number, z: number) {
+  const { halfWidth, south, north, exponent, scale } = valleyRim
+  const distance = hypot(max(0, abs(x) - halfWidth), max(0, z - south), max(0, north - z))
+  return (
+    distance ** exponent *
+    scale *
     (1 +
       0.34 * sin(x * 0.05 + z * 0.016) +
       0.19 * cos(x * 0.084 - z * 0.075) +
       0.13 * sin(x * 0.22 + z * 0.08))
-  h += max(0, 1 - hypot((x + 191) / 43, (z - 61) / 40)) ** 1.4 * 23
-  for (let j of jumps)
-    h += clamp((z - j + 8) / 8) * clamp((j + 2 - z) / 2) * 2.4 * clamp((7 - abs(x - run(1, z))) / 2)
-  return h
+  )
 }
-export const rows = [-38, 4, 81, 121, 164],
+
+function rampHeight(x: number, z: number, lip: number) {
+  const rise = clamp((z - lip + ramp.approach) / ramp.approach)
+  const fall = clamp((lip + ramp.drop - z) / ramp.drop)
+  const edge = clamp((ramp.halfWidth - abs(x - run(1, z))) / ramp.edge)
+  return rise * fall * ramp.height * edge
+}
+
+export function ground(x: number, z: number) {
+  const slopeProgress = slopeFraction(z),
+    summitBlend = clamp((mountain.summitZ - z) / mountain.transition)
+  let height =
+    mountain.rise * slopeProgress +
+    clamp(1 - abs(x - 53) / 47) * sin(PI * slopeProgress) * 18 -
+    clamp(1 - abs(x + 55) / 45) * sin(PI * slopeProgress) * 12
+  height +=
+    max(0, 1 - summitBlend) *
+    sin(x * 0.126) *
+    sin(z * 0.09) *
+    min(2, slopeProgress * 12) *
+    clamp((abs(x) - 12) / 24)
+  height += rimHeight(x, z)
+  height += max(0, 1 - hypot((x + 191) / 43, (z - 61) / 40)) ** 1.4 * 23
+  for (const lip of jumps) height += rampHeight(x, z, lip)
+  return height
+}
+export const rows = [road.startZ, 4, 81, 121, 164],
   cols = [-172, -117, -67, -25, 26, 72, 118, 174]
 export function onRoad(x: number, z: number) {
   return (
-    z >= -38 &&
-    ((z <= 169 && cols.some((a) => abs(x - a) < 5)) ||
-      (abs(x) < 180 && rows.some((a) => abs(z - a) < 5) && lake(x, z) > 1.08))
+    z >= road.startZ &&
+    ((z <= road.endZ && cols.some((column) => abs(x - column) < road.width / 2)) ||
+      (abs(x) < road.halfLength &&
+        rows.some((row) => abs(z - row) < road.width / 2) &&
+        lake(x, z) > road.lakeClearance))
   )
 }
 export function surface(x: number, z: number) {
@@ -62,10 +111,34 @@ export function surface(x: number, z: number) {
     ? 'Ice'
     : onRoad(x, z)
       ? 'Road'
-      : z < -44 && [0, 1, 2, 3].every((i) => abs(run(i, z) - x) > 10)
+      : z < -44 && [0, 1, 2, 3].every((runIndex) => abs(run(runIndex, z) - x) > 10)
         ? 'Powder'
         : 'Groomed'
 }
+export const facilityRange = 3.6
+// Keep slot numbers stable across saves.
+export const Weapon = {
+  SnowballLauncher: 0,
+  PeppermintPistol: 1,
+  ChimneyShotgun: 2,
+  RibbonRifle: 3,
+  CandyCaneCrossbow: 4,
+  OrnamentLauncher: 5,
+  CoalCannon: 6,
+} as const
+export const Upgrade = {
+  RacingEdges: 0,
+  CometSled: 1,
+  BottomlessSack: 2,
+  CargoRack: 3,
+  Arsenal: 4,
+  VaultAnnex: 5,
+  Radar: 6,
+  GhostRun: 7,
+  GoldCuffs: 8,
+} as const
+export const reserveMagazines = 5
+export const holstered = -1
 export const guns = [
   { name: 'Snowball launcher', clip: 8, cool: 0.36, damage: 1, velocity: 39, color: 0x4bdeff },
   { name: 'Peppermint pistol', clip: 12, cool: 0.21, damage: 1, velocity: 0, color: 0xff4540 },
@@ -75,7 +148,7 @@ export const guns = [
   { name: 'Ornament launcher', clip: 5, cool: 0.55, damage: 3, velocity: 29, color: 0xff569a },
   { name: 'Coal cannon', clip: 2, cool: 0.9, damage: 6, velocity: 33, color: 0x817da4 },
 ]
-export const upgrades = [
+export const upgrades: readonly [name: string, description: string, cost: number][] = [
   ['Racing edges', 'Faster carving and grip', 2],
   ['Comet sled', 'Speed and agility · 5 cargo', 3],
   ['Bottomless sack', 'Carry 12 on foot', 3],
@@ -121,6 +194,7 @@ export const defaults = {
   keys: { ...bindings },
 }
 export type Options = typeof defaults
+export const Weather = { LightSnow: 0, Clear: 1, HeavySnow: 2, Fog: 3, Blizzard: 4 } as const
 export const weatherNames = ['Light snow', 'Clear', 'Heavy snow', 'Fog', 'Blizzard']
 export const positions: Record<string, [number, number, string]> = {
   hq: [0, -329, 'Operations console'],
@@ -128,8 +202,8 @@ export const positions: Record<string, [number, number, string]> = {
   bench: [6, -328, 'Workshop'],
   locker: [-7, -321, 'Armory'],
   garage: [14, -315, 'Garage'],
-  lift: [-18, -38, 'Summit lift'],
-  liftTop: [-18, -312, 'Valley lift'],
+  lift: [chairlift.centerX, chairlift.baseZ, 'Summit lift'],
+  liftTop: [chairlift.centerX, chairlift.topZ, 'Valley lift'],
   town: [0, 20, 'Starfall Square'],
   tree: [0, 43, 'Grand fir'],
   market: [-47, 45, 'Mistletoe Market'],
@@ -145,28 +219,155 @@ export const positions: Record<string, [number, number, string]> = {
   cache: [-134, -185, 'Ice cave'],
 }
 export const pt = (id: string) => ({ x: positions[id][0], z: positions[id][1] })
-export const ops = [
-  ['Silent Night', 'Pull the plugs on three oversized holiday displays.', 3],
-  ['Yuletide Redistribution', 'Swipe three tagged parcels. Return them to the summit vault.', 4],
-  ['Evergreen', 'Trip both tree relays, then swap the ceremonial star for a lump of coal.', 5],
-  ['Express Delivery', 'Catch the three wandering couriers before their tea break.', 4, 150],
-  ['Snowball', 'Hit three different patrol officers with the snowball launcher.', 4],
-  ['North Pole Logistics', 'Enter the depot. Follow the wrapping line code, then grab the freight.', 5],
-  ['Grumpy Neighbor', 'Unbuild the snowmen on Holly Heights. Repeat as needed.', 2],
-  ['Downhill Dash', 'Ski or sled through all the gold gates with the race parcel.', 4, 65],
-  ['Sleigh Ride', 'Collect three freight parcels by snowmobile and return to the garage.', 5, 135],
-  ['Whiteout', 'Jam the lake beacons in a blizzard.', 4, 175],
-  ['Stocking Stuffer', 'Track down five golden stockings around the valley.', 6],
-  [
-    'Christmas Eve',
-    'Race down Frostpeak, hijack freight, cut the square lights and escape with the loot.',
-    10,
-    300,
-  ],
-  ['Slalom Special', 'Beat the park clock on skis. Clear every blue gate.', 3, 55],
-  ['Lost and Found', 'Find the missing mittens and return them to the market. Restores cheer.', 2],
-  ['Ice Breaker', 'Take a snowmobile around the frozen lake circuit.', 3, 95],
-] as const
+// Numeric IDs are persisted in job, history and best. Append new missions
+// without reordering existing entries.
+export const Mission = {
+  SilentNight: 0,
+  YuletideRedistribution: 1,
+  Evergreen: 2,
+  ExpressDelivery: 3,
+  Snowball: 4,
+  NorthPoleLogistics: 5,
+  GrumpyNeighbor: 6,
+  DownhillDash: 7,
+  SleighRide: 8,
+  Whiteout: 9,
+  StockingStuffer: 10,
+  ChristmasEve: 11,
+  SlalomSpecial: 12,
+  LostAndFound: 13,
+  IceBreaker: 14,
+} as const
+
+type Operation = {
+  name: string
+  description: string
+  reward: number
+  objective: string
+  steps: number
+  timeLimit?: number
+  showTargetAt?: number
+}
+export const ops: readonly Operation[] = [
+  {
+    name: 'Silent Night',
+    description: 'Pull the plugs on three oversized holiday displays.',
+    reward: 3,
+    objective: 'Unplug displays',
+    steps: 3,
+  },
+  {
+    name: 'Yuletide Redistribution',
+    description: 'Swipe three tagged parcels. Return them to the summit vault.',
+    reward: 4,
+    objective: 'Collect marked presents',
+    steps: 4,
+    showTargetAt: 3,
+  },
+  {
+    name: 'Evergreen',
+    description: 'Trip both tree relays, then swap the ceremonial star for a lump of coal.',
+    reward: 5,
+    objective: 'Disable tree relays',
+    steps: 3,
+    showTargetAt: 2,
+  },
+  {
+    name: 'Express Delivery',
+    description: 'Catch the three wandering couriers before their tea break.',
+    reward: 4,
+    objective: 'Intercept couriers',
+    steps: 3,
+    timeLimit: 150,
+  },
+  {
+    name: 'Snowball',
+    description: 'Hit three different patrol officers with the snowball launcher.',
+    reward: 4,
+    objective: 'Tag patrols with snowballs',
+    steps: 3,
+  },
+  {
+    name: 'North Pole Logistics',
+    description: 'Enter the depot. Follow the wrapping line code, then grab the freight.',
+    reward: 5,
+    objective: 'Code · Blue → Gold → Red',
+    steps: 4,
+    showTargetAt: 3,
+  },
+  {
+    name: 'Grumpy Neighbor',
+    description: 'Unbuild the snowmen on Holly Heights. Repeat as needed.',
+    reward: 2,
+    objective: 'Flatten snowmen',
+    steps: 3,
+  },
+  {
+    name: 'Downhill Dash',
+    description: 'Ski or sled through all the gold gates with the race parcel.',
+    reward: 4,
+    objective: 'Ski or sled through gates',
+    steps: 8,
+    timeLimit: 65,
+  },
+  {
+    name: 'Sleigh Ride',
+    description: 'Collect three freight parcels by snowmobile and return to the garage.',
+    reward: 5,
+    objective: 'Collect cargo by snowmobile',
+    steps: 4,
+    timeLimit: 135,
+    showTargetAt: 3,
+  },
+  {
+    name: 'Whiteout',
+    description: 'Jam the lake beacons in a blizzard.',
+    reward: 4,
+    objective: 'Disable lake beacons',
+    steps: 3,
+    timeLimit: 175,
+  },
+  {
+    name: 'Stocking Stuffer',
+    description: 'Track down five golden stockings around the valley.',
+    reward: 6,
+    objective: 'Find gold stockings',
+    steps: 5,
+  },
+  {
+    name: 'Christmas Eve',
+    description: 'Race down Frostpeak, hijack freight, cut the square lights and escape with the loot.',
+    reward: 10,
+    objective: 'Ski or sled through gates',
+    steps: 8,
+    timeLimit: 300,
+    showTargetAt: 4,
+  },
+  {
+    name: 'Slalom Special',
+    description: 'Beat the park clock on skis. Clear every blue gate.',
+    reward: 3,
+    objective: 'Ski through park gates',
+    steps: 8,
+    timeLimit: 55,
+  },
+  {
+    name: 'Lost and Found',
+    description: 'Find the missing mittens and return them to the market. Restores cheer.',
+    reward: 2,
+    objective: 'Find the mittens',
+    steps: 2,
+    showTargetAt: 1,
+  },
+  {
+    name: 'Ice Breaker',
+    description: 'Take a snowmobile around the frozen lake circuit.',
+    reward: 3,
+    objective: 'Drive through ice gates',
+    steps: 6,
+    timeLimit: 95,
+  },
+]
 export type Job = { id: number; step: number; done: string[]; time: number; pristine: boolean }
 export function fresh() {
   return {
@@ -201,11 +402,11 @@ export function fresh() {
     history: [] as number[],
     best: {} as Record<number, number>,
     job: null as Job | null,
-    weapon: -1,
-    lastWeapon: 0,
-    owned: [0, 1],
-    ammo: guns.map((g) => g.clip),
-    reserve: guns.map((g) => g.clip * 5),
+    weapon: holstered,
+    lastWeapon: Weapon.SnowballLauncher as number,
+    owned: [Weapon.SnowballLauncher, Weapon.PeppermintPistol] as number[],
+    ammo: guns.map((gun) => gun.clip),
+    reserve: guns.map((gun) => gun.clip * reserveMagazines),
     waypoint: null as Point | null,
     settings: structuredClone(defaults),
   }

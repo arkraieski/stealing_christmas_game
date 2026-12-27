@@ -82,11 +82,14 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 
 ## Code guide
 
-- `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure.
-- `src/render.ts`, `src/models.ts` and `src/world.ts` build the batched low-poly meshes, shaders, collision volumes and interactive scenery.
-- `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. `src/cockpit.ts` builds the steering assembly and live dashboard. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.
+- `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure. The numeric IDs in `Mission`, `Upgrade` and `Weapon` are stored in saves. Keep the catalog entries in that order.
+- `src/objectives.ts` resolves the current objective and waypoint targets for each mission.
+- `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Each NPC has a stable `phase` for mission IDs and animation, plus a `groupIndex` for population changes.
+- `src/agents.ts` handles NPC visibility, movement and animation. `src/collision.ts` indexes static obstacles for movement and projectile checks.
+- `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.
+- `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. The first-person snowmobile is in `src/models.ts`. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.
 - `src/jax.ts` builds and animates the companion and handles following and recall.
 - `src/weapons.ts` handles selection, draw timing and reloads. `src/patrol.ts` handles reports, line of sight, escalation and search behavior.
-- `src/game.ts` runs movement, combat, objectives, patrols, inventory and environmental changes.
-- `src/ui.ts`, `src/main.ts` and `src/style.css` implement the map, HUD, inputs and command console.
+- `src/game.ts` coordinates the 120 Hz simulation, combat, mission progression, inventory and environmental changes. Movement uses metres and seconds. The wheel handler in `src/weapons.ts` takes browser timestamps in milliseconds.
+- `src/atlas.ts` draws the full map and radar and handles zoom and waypoint placement. `src/ui.ts` updates the HUD. `src/main.ts` handles startup, menus and input. `src/style.css` styles the interface.
 

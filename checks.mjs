@@ -3,46 +3,45 @@ const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 })
-const p = await browser.newPage({ viewport: { width: 1200, height: 750 } })
-p.on('pageerror', (e) => console.log(e.stack))
-p.on('console', (m) => {
-  if (m.type() === 'error') console.log(m.text().slice(0, 500))
+const page = await browser.newPage({ viewport: { width: 1200, height: 750 } })
+page.on('pageerror', (error) => console.log(error.stack))
+page.on('console', (message) => {
+  if (message.type() === 'error') console.log(message.text().slice(0, 500))
 })
-p.setDefaultTimeout(13000)
-const wait = (t) => p.waitForTimeout(t)
-const shot = async (n) => {
-  await wait(530)
-  await p.screenshot({ path: 'test-' + n + '.png', timeout: 10000 })
+const gameUrl = 'http://127.0.0.1:5173/'
+const timing = { actionMs: 13000, loadMs: 2200, settleMs: 530, screenshotMs: 10000 }
+page.setDefaultTimeout(timing.actionMs)
+
+const views = [
+  { name: 'town', x: 0, z: 7, yaw: 0, pitch: -0.22 },
+  { name: 'square', x: -8, z: 21, yaw: 0.42, pitch: -0.08 },
+  { name: 'market', x: -45, z: 9, yaw: -0.48, pitch: -0.09, bag: 1 },
+  { name: 'shop', x: 44, z: 6, yaw: 0.4, pitch: -0.11 },
+  { name: 'hq', x: 0, z: -322, yaw: 3.14, pitch: 0 },
+  { name: 'gift', x: -45, z: 11, yaw: -0.3, pitch: 0.06, bag: 1 },
+  { name: 'peak', x: 0, z: -305, yaw: 0, pitch: 0.22 },
+]
+
+async function captureView({ name, ...pose }) {
+  await page.evaluate(async (pose) => {
+    const { fresh, holstered } = await import('/src/valley.ts')
+    const state = Object.assign(fresh(), { weapon: holstered, bag: 0 }, pose)
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(state))
+  }, pose)
+  await page.reload()
+  await page.click('.primary')
+  await page.waitForTimeout(timing.loadMs)
+  await page.waitForTimeout(timing.settleMs)
+  await page.screenshot({ path: 'test-' + name + '.png', timeout: timing.screenshotMs })
+  await page.keyboard.press('p')
+  await page.click('[data-do=quit]')
+  await page.goto('about:blank')
+  await page.goto(gameUrl)
 }
 try {
-  await p.goto('http://127.0.0.1:5173/')
-  await p.waitForSelector('nav')
-  for (let [name, x, z, yaw, pitch, weapon] of [
-    ['town', 0, 7, 0, -0.22, -1],
-    ['square', -8, 21, 0.42, -0.08, -1],
-    ['market', -45, 9, -0.48, -0.09, -1],
-    ['shop', 44, 6, 0.4, -0.11, -1],
-    ['hq', 0, -322, 3.14, 0, -1],
-    ['gift', -45, 11, -0.3, 0.06, -1],
-    ['peak', 0, -305, 0, 0.22, -1],
-  ]) {
-    await p.evaluate(
-      async ([x, z, yaw, pitch, weapon]) => {
-        let { fresh } = await import('/src/valley.ts')
-        let s = Object.assign(fresh(), { x, z, yaw, pitch, weapon, bag: x === -45 ? 1 : 0 })
-        localStorage.setItem('frostfall-v1auto', JSON.stringify(s))
-      },
-      [x, z, yaw, pitch, weapon],
-    )
-    await p.reload()
-    await p.click('.primary')
-    await wait(2200)
-    await shot(name)
-    await p.keyboard.press('p')
-    await p.click('[data-do=quit]')
-    await p.goto('about:blank')
-    await p.goto('http://127.0.0.1:5173/')
-  }
+  await page.goto(gameUrl)
+  await page.waitForSelector('nav')
+  for (const view of views) await captureView(view)
 } finally {
   await browser.close()
 }

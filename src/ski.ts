@@ -2,10 +2,40 @@ import { abs, clamp, cos, ground, hypot, jumps, max, min, run, sin, surface } fr
 
 export type SnowContact = 'Groomed' | 'Ice' | 'Powder' | 'Road'
 
+// Storms soften all surfaces except ice. Roads handle like packed snow.
+export function snowConditions(x: number, z: number, storm: boolean) {
+  const terrain: SnowContact = surface(x, z)
+  if (terrain === 'Ice') return 'ice'
+  return storm || terrain === 'Powder' ? 'powder' : 'packed'
+}
+const halfSkiLength = 0.95
+const jumpHalfWidth = 5.4
+const skis = { edgeResponse: 10, gravity: 14.2, braking: 19, turnRate: 1.92, drag: 0.0074 }
+const sled = { edgeResponse: 6, gravity: 15.6, braking: 14, turnRate: 1.12, drag: 0.0077 }
+const raceSkis = { ...skis, turnRate: 2.2, drag: 0.0057 }
+const raceSled = { ...sled, turnRate: 1.42, drag: 0.0046 }
+const surfaces = {
+  ice: { friction: 0.13, drag: 0.42, grip: 0.1, damping: 1.6 },
+  powder: { friction: 1.48, drag: 1.8, grip: 0.48, damping: 6 },
+  packed: { friction: 0.62, drag: 1, grip: 0.74, damping: 9 },
+}
+const sledGrip = { grip: 0.39, damping: 3.5 }
+const raceGrip = { grip: 0.88, damping: 12 }
+const carving = {
+  speedPenalty: 0.023,
+  airControl: 0.44,
+  brakeDamping: 4,
+  edgeDrag: 0.072,
+  iceBraking: 12,
+}
+const scrapeMix = { braking: 0.91, edge: 0.6, sliding: 0.11 }
+const pushAcceleration = 5.6,
+  pushFalloff = 0.63
+
 // Average the tangent under the running length of a ski. A point sample near a
 // triangle seam or at the edge of a ramp shouldn't flip the direction of gravity.
 export function gradient(x: number, z: number) {
-  const half = 0.95
+  const half = halfSkiLength
   return {
     x: (ground(x + half, z) - ground(x - half, z)) / (2 * half),
     z: (ground(x, z + half) - ground(x, z - half)) / (2 * half),
@@ -17,7 +47,7 @@ export function tangentSpeed(x: number, z: number, vx: number, vz: number) {
 }
 
 export function crossesLip(x: number, from: number, to: number) {
-  return jumps.some((j) => from < j && to >= j && abs(x - run(1, j)) < 5.4)
+  return jumps.some((lip) => from < lip && to >= lip && abs(x - run(1, lip)) < jumpHalfWidth)
 }
 
 type Input = {
@@ -35,45 +65,52 @@ type Input = {
   airborne: boolean
 }
 
-export function glide(p: Input, dt: number) {
-  const { x, z, sled, racing, airborne } = p
-  const snow: SnowContact = surface(x, z)
-  const ice = snow === 'Ice',
-    powder = snow === 'Powder' || (p.storm && !ice)
-  const speed = hypot(p.vx, p.vz)
-  const edge = p.side + (p.turn - p.side) * (1 - Math.exp(-dt * (sled ? 6 : 10)))
-  const turnRate = (sled ? (racing ? 1.42 : 1.12) : racing ? 2.2 : 1.92) / (1 + speed * 0.023)
-  const steering = edge * turnRate * dt * (airborne ? 0.44 : 1)
-  const heading = p.heading + steering
-  if (airborne) return { vx: p.vx, vz: p.vz, heading, steering, edge, scrape: 0 }
+export function glide(input: Input, dt: number) {
+  const { x, z, racing, airborne } = input
+  const equipment = input.sled ? (racing ? raceSled : sled) : racing ? raceSkis : skis
+  const terrain = surfaces[snowConditions(x, z, input.storm)]
+  // Ice overrides all equipment. Sled runners ignore ski edges in powder.
+  const edges =
+    terrain === surfaces.ice
+      ? terrain
+      : input.sled
+        ? sledGrip
+        : terrain === surfaces.powder
+          ? terrain
+          : racing
+            ? raceGrip
+            : terrain
+  const speed = hypot(input.vx, input.vz)
+  const edge = input.side + (input.turn - input.side) * (1 - Math.exp(-dt * equipment.edgeResponse))
+  const turnRate = equipment.turnRate / (1 + speed * carving.speedPenalty)
+  const steering = edge * turnRate * dt * (airborne ? carving.airControl : 1)
+  const heading = input.heading + steering
+  if (airborne) return { vx: input.vx, vz: input.vz, heading, steering, edge, scrape: 0 }
   const slope = gradient(x, z)
-  const g = (sled ? 15.6 : 14.2) / (1 + slope.x ** 2 + slope.z ** 2)
-  // Project gravity onto the plane of the snow, then resolve the velocity
-  // along the ski and across its edge. The two components lose energy separately.
-  const grip = ice ? 0.1 : sled ? 0.39 : powder ? 0.48 : racing ? 0.88 : 0.74
-  const angle = steering * grip
-  const vx = p.vx * cos(angle) + p.vz * sin(angle) - slope.x * g * dt
-  const vz = p.vz * cos(angle) - p.vx * sin(angle) - slope.z * g * dt
-  const sx = sin(heading),
-    sz = cos(heading)
-  let along = vx * sx + vz * sz,
-    across = vx * sz - vz * sx
-  const brake = p.push < 0
-  const scrape = clamp((brake ? 0.91 : 0) + abs(edge) * 0.6 + abs(across) * 0.11)
-  across *= Math.exp(-dt * ((ice ? 1.6 : sled ? 3.5 : powder ? 6 : racing ? 12 : 9) + (brake ? 4 : 0)))
-  if (p.push > 0) along += dt * max(0, 5.6 - 0.63 * along)
-  // Quadratic drag gives a terminal speed without abruptly cutting acceleration.
-  // With brakes held the friction budget exceeds the pull of a steep slope.
-  const drag =
-    (sled ? (racing ? 0.0046 : 0.0077) : racing ? 0.0057 : 0.0074) * (powder ? 1.8 : ice ? 0.42 : 1)
-  const resistance =
-    (ice ? 0.13 : powder ? 1.48 : 0.62) + drag * speed * speed + abs(edge) * speed * 0.072
+  const slopeGravity = equipment.gravity / (1 + slope.x ** 2 + slope.z ** 2)
+  // Gravity pulls along the slope. Only part of a turn redirects momentum.
+  const angle = steering * edges.grip
+  const vx = input.vx * cos(angle) + input.vz * sin(angle) - slope.x * slopeGravity * dt
+  const vz = input.vz * cos(angle) - input.vx * sin(angle) - slope.z * slopeGravity * dt
+  const forwardX = sin(heading),
+    forwardZ = cos(heading)
+  let along = vx * forwardX + vz * forwardZ,
+    across = vx * forwardZ - vz * forwardX
+  const brake = input.push < 0
+  const scrape = clamp(
+    (brake ? scrapeMix.braking : 0) + abs(edge) * scrapeMix.edge + abs(across) * scrapeMix.sliding,
+  )
+  across *= Math.exp(-dt * (edges.damping + (brake ? carving.brakeDamping : 0)))
+  if (input.push > 0) along += dt * max(0, pushAcceleration - pushFalloff * along)
+  const drag = equipment.drag * terrain.drag
+  const resistance = terrain.friction + drag * speed * speed + abs(edge) * speed * carving.edgeDrag
   const current = hypot(along, across)
-  const loss = resistance + (brake ? (ice ? 12 : sled ? 14 : 19) : 0)
+  const braking = terrain === surfaces.ice ? carving.iceBraking : equipment.braking
+  const loss = resistance + (brake ? braking : 0)
   const factor = current > 0 ? min(1, max(0, 1 - (dt * loss) / current)) : 0
   return {
-    vx: (along * sx + across * sz) * factor,
-    vz: (along * sz - across * sx) * factor,
+    vx: (along * forwardX + across * forwardZ) * factor,
+    vz: (along * forwardZ - across * forwardX) * factor,
     heading,
     steering,
     edge,

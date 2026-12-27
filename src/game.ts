@@ -1,6 +1,14 @@
 import {
   type Save,
+  districts,
+  chairlift,
   ops,
+  Mission,
+  Upgrade,
+  Weapon,
+  facilityRange,
+  holstered,
+  reserveMagazines,
   pt,
   clamp,
   ground,
@@ -11,40 +19,171 @@ import {
   cos,
   sin,
   PI,
-  wrap,
   hypot,
-  run,
   guns,
   surface,
   district,
   round,
-  toward,
   type Point,
   fresh,
+  Weather,
   weatherNames,
 } from './valley'
+import { updatePopulation, moveAgent } from './agents'
+import { createCollisionMap } from './collision'
 import { type World, type Thing, type Agent } from './world'
-import { Geo, Mesh, V, red, gold, snow, dark } from './render'
+import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
 import { glide, tangentSpeed, crossesLip } from './ski'
-import { Patrol } from './patrol'
+import { Patrol, maxHeat, manhuntTier } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
 import { Snowmobile } from './snowmobile'
 import type { SoundCue } from './sound'
-import { viewModel, snowmobileModel, gift, snowGear } from './models'
-export type Goal = Point & { label: string; id: string; auto?: boolean }
-const ski = (s: Save) => s.mode === 'Skis' || s.mode === 'Sled'
-const level = (s: Save) => Math.ceil(s.heat)
-export const avg = (s: Save) => round(s.cheer.reduce((a, b) => a + b) / 6)
-export const locked = (s: Save, id: number) => id === 11 && new Set(s.history).size < 5
-export const race = (id: number) => [7, 12].includes(id)
+import { createSceneModels } from './sceneModels'
+import { activeGoals, objectiveText } from './objectives'
+export type { Goal } from './objectives'
+const physicsHz = 120
+const tickSeconds = 1 / physicsHz
+const maxFrameSeconds = 0.1
+const tickTolerance = 1e-10
+const arrival = { gate: 6, vehicle: 5, waypoint: 4, parcels: 3 }
+const missionRideIndex = 3
+const finaleUnlockCount = 5
+const health = { max: 100, regenDelay: 6, regenPerSecond: 2.5 }
+const timing = {
+  gameHoursPerSecond: 0.014,
+  weatherSeconds: 110,
+  boltInterval: 67,
+  boltWindow: 27,
+  autosaveSeconds: 9,
+}
+const movement = {
+  walkSpeed: 5.6,
+  sprintSpeed: 10.2,
+  crouchSpeed: 2.8,
+  iceResponse: 3,
+  airResponse: 4.7,
+  groundResponse: 15,
+  jumpGravity: 16,
+  skiJumpVelocity: 5.25,
+  jumpVelocity: 5.9,
+  crashThreshold: 10,
+  wipeoutSeconds: 0.82,
+  bodyRadius: 0.37,
+  rideRadius: 0.62,
+  parkedRadius: 0.59,
+  airThreshold: 0.1,
+  airborneGap: 0.001,
+  bankResponse: 8,
+  skiBankSpeed: 7,
+  motorLeanScale: 3,
+  hullDamage: 1.6,
+  crashRetention: 0.16,
+  playerDamage: 0.7,
+  crashShake: 0.25,
+}
+const spray = {
+  ski: { minSpeed: 5, rate: 4, scrapeRate: 42, side: 0.52, forward: 1.35, height: 0.15 },
+  motor: { minSpeed: 4, rate: 6, scrapeRate: 35, side: 0.55, forward: 1.45, height: 0.12 },
+}
+const landingRules = {
+  hardSpeed: 15,
+  sidewaysSpeed: 17,
+  sidewaysClosing: 8,
+  wipeoutImpact: 15,
+  motorThreshold: 1.55,
+  motorImpact: 0.82,
+  motorShake: 0.012,
+  maxMotorShake: 0.16,
+  motorVolumeSpeed: 7,
+  shake: 0.009,
+  maxShake: 0.14,
+  volumeSpeed: 8,
+}
+const takeoff = { minSpeed: 6, boost: 1.4, minVertical: -6, maxVertical: 7 }
+const footsteps = { minSpeed: 0.3, sprintStride: 1.68, walkStride: 1.26, quiet: 0.32, normal: 0.81 }
+const view = {
+  standing: 1.72,
+  crouched: 1.02,
+  sled: 0.73,
+  driving: 1.25,
+  lift: 6,
+  heightResponse: 12,
+  speedResponse: 7,
+  bobRate: 9,
+  bobPerSpeed: 0.2,
+  bobAmplitude: 0.057,
+  fallenBank: 0.2,
+  skiBank: 0.056,
+  driveBank: 0.047,
+  rollResponse: 8,
+  rollEpsilon: 0.0001,
+  interpolationLimit: 1,
+  maxPitch: 1.41,
+  shake: 0.18,
+  recoil: 0.18,
+  zoomResponse: 23,
+  zoomDegrees: 19,
+  maxSpeedDegrees: 10,
+  degreesPerSpeed: 0.39,
+}
+const impactRules = {
+  halfLength: 1.62,
+  halfWidth: 0.88,
+  above: 1.55,
+  below: 1.1,
+  injurySpeed: 3,
+  lethalSpeed: 8,
+  retainedSpeed: 0.84,
+}
+const mouseLook = { radiansPerPixel: 0.0024, aimScale: 0.62, maxPitch: 1.39 }
+const ballistics = {
+  rayStep: 0.2,
+  shotgunRange: 24,
+  rifleRange: 100,
+  shotgunRadius: 2,
+  muzzleOffset: 0.6,
+  lifetime: 4,
+  gravity: 4,
+  debrisGravity: 15,
+  maxStep: 0.5,
+  bufferSeconds: 0.12,
+  snowballRadius: 0.94,
+  coalRadius: 4,
+  explosionRadius: 2.7,
+}
+const patrolShot = {
+  readyDelay: 0.55,
+  stagger: 0.18,
+  groups: 5,
+  interval: 2.6,
+  intervalPerTier: 0.28,
+  jitter: 0.65,
+  launchHeight: 1.42,
+  speed: 22,
+  maxLead: 0.65,
+  leadPerTier: 0.2,
+  aimBelowEye: 0.38,
+  dropCompensation: 0.091,
+  lifetime: 2.5,
+  baseDamage: 4,
+}
+const particleType = { snow: 0, spark: 1, ornament: 2, coal: 3, patrol: 4 }
+const vehicleImpact = -1
+const ski = (state: Save) => state.mode === 'Skis' || state.mode === 'Sled'
+const level = (state: Save) => Math.ceil(state.heat)
+export const avg = (state: Save) =>
+  round(state.cheer.reduce((sum, cheer) => sum + cheer) / districts.length)
+export const locked = (state: Save, id: number) =>
+  id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount
+export const race = (id: number) => id === Mission.DownhillDash || id === Mission.SlalomSpecial
 export const saveKey = 'frostfall-v1'
 export function read(slot = 'auto'): Save | null {
   try {
     let val = localStorage.getItem(saveKey + slot)
     if (val) {
       const state: Save = { ...fresh(), ...JSON.parse(val) }
-      state.heat = clamp(Math.ceil(state.heat), 0, 5)
+      state.heat = clamp(Math.ceil(state.heat), 0, maxHeat)
       if (state.search) state.search.peak = Math.ceil(state.search.peak)
       // Reuse legacy parking slots, cargo and the current ride index.
       state.cars = state.cars.map(({ x, z, yaw, hp, load }) => ({ x, z, yaw, hp, load }))
@@ -56,7 +195,7 @@ export function read(slot = 'auto'): Save | null {
 export function createGame(
   world: World,
   render: ReturnType<typeof import('./render').renderer>,
-  s: Save,
+  state: Save,
   open: (id: string) => void,
   toast: (msg: string) => void,
   sound: SoundCue = () => {},
@@ -64,10 +203,10 @@ export function createGame(
   const { camera } = render,
     { things, walls, people } = world
   const keys = new Set<string>(),
-    pressed = (k: string) => keys.has(s.settings.keys[k]),
+    pressed = (binding: string) => keys.has(state.settings.keys[binding]),
     rand = Math.random
-  const weapons = new Weapons(s)
-  const patrols = new Patrol(s, people, walls, blocked)
+  const weapons = new Weapons(state)
+  const patrols = new Patrol(state, people, walls, blocked)
   let motor = new Snowmobile()
   let speed = 0,
     vx = 0,
@@ -88,60 +227,46 @@ export function createGame(
     scrape = 0,
     turn = 0,
     viewSpeed = 0,
-    heading = s.heading ?? s.yaw,
-    gear: Mesh | undefined,
+    heading = state.heading ?? state.yaw,
     remainder = 0,
     zoomMix = 0,
-    previousX = s.x,
-    previousZ = s.z,
-    previousY = ground(s.x, s.z),
+    previousX = state.x,
+    previousZ = state.z,
+    previousY = ground(state.x, state.z),
     eye = 1.73,
     transit = 0,
-    signature = '',
-    hands: Mesh,
-    model = '',
     prompt = '',
     trackingArmory = false,
-    event = 0,
-    regen = 0,
+    boltEventRemaining = 0,
+    regenDelay = 0,
     bank = 0
-  const cars = s.cars.map(() => snowmobileModel()),
-    loads = cars.map(() => {
-      let g = new Geo()
-      gift(g, 0, 0, 0, 1)
-      return g.mesh()
-    })
-  const ring = (c: number) => {
-    const g = new Geo()
-    for (let i = 0; i < 16; i++) {
-      const p = (j: number): [number, number, number] => [
-        5 * cos((j * PI) / 8),
-        3 + 5 * sin((j * PI) / 8),
-        0,
-      ]
-      g.line(p(i), p(i + 1), 0.135, c, 1)
-    }
-    return g.mesh()
-  }
-  const gates = [ring(gold), ring(0x21dfff)]
-  const particles: Array<{ m: Mesh; v: V; t: number; damage: number; enemy: boolean; id: number }> = []
-  const shapes = [snow, gold, red, dark, 0x88f9ff].map((c) => {
-    let a = new Geo()
-    a.ball(0, 0, 0, 0.15, c, 0.83, 1, 1, 5)
-    const b = a.mesh()
-    b.setEnabled(false)
-    return b
+  const models = createSceneModels(state, world, camera, weapons)
+  const particles: Array<{
+    mesh: Mesh
+    velocity: Vector3
+    lifetime: number
+    damage: number
+    enemy: boolean
+    id: number
+  }> = []
+  const shapes = [snow, gold, red, dark, 0x88f9ff].map((color) => {
+    let geometry = new Geo()
+    geometry.ball(0, 0, 0, 0.15, color, 0.83, 1, 1, 5)
+    const template = geometry.mesh()
+    template.setEnabled(false)
+    return template
   })
-  const up = (n: number) => s.up.includes(n),
-    has = (id: string) => s.found.includes(id)
-  const capacity = () => (up(2) ? 12 : 6) + (s.mode === 'Sled' ? (s.comet ? 5 : 9) : 0)
-  const cargoLimit = () => (up(3) ? 6 : 3)
-  const car = () => s.cars[s.ride]
-  const bodyHeight = () => ground(s.x, s.z) + (car() ? motor.travel : air)
-  const storeMax = () => (up(5) ? 200 : 40)
+  const hasUpgrade = (upgrade: number) => state.up.includes(upgrade),
+    has = (id: string) => state.found.includes(id)
+  const sackCapacity = () => (hasUpgrade(Upgrade.BottomlessSack) ? 12 : 6)
+  const capacity = () => sackCapacity() + (state.mode === 'Sled' ? (state.comet ? 5 : 9) : 0)
+  const cargoLimit = () => (hasUpgrade(Upgrade.CargoRack) ? 6 : 3)
+  const car = () => state.cars[state.ride]
+  const bodyHeight = () => ground(state.x, state.z) + (car() ? motor.travel : air)
+  const storeMax = () => (hasUpgrade(Upgrade.VaultAnnex) ? 200 : 40)
   function save(slot = 'auto') {
     try {
-      localStorage.setItem(saveKey + slot, JSON.stringify(s))
+      localStorage.setItem(saveKey + slot, JSON.stringify(state))
       return true
     } catch {
       toast('Storage unavailable · Check browser permissions')
@@ -158,28 +283,28 @@ export function createGame(
     speed = vx = vz = vy = air = roll = bank = fallen = scrape = turn = stride = viewSpeed = 0
     stop()
   }
-  function spawn(p: Point) {
+  function spawn(position: Point) {
     still()
-    s.x = p.x
-    s.z = p.z
-    s.yaw = 0
-    s.pitch = 0.18
-    s.ride = -1
-    s.mode = 'Boots'
-    weapons.reset(s.weapon)
+    state.x = position.x
+    state.z = position.z
+    state.yaw = 0
+    state.pitch = 0.18
+    state.ride = -1
+    state.mode = 'Boots'
+    weapons.reset(state.weapon)
     transit = 0
   }
   function leave() {
-    const c = car()
-    if (!c) return true
-    for (let i = 0; i < 8; i++) {
-      let x = s.x + 2.47 * cos((i * PI) / 4),
-        z = s.z + 2.47 * sin((i * PI) / 4)
+    const vehicle = car()
+    if (!vehicle) return true
+    for (let direction = 0; direction < 8; direction++) {
+      let x = state.x + 2.47 * cos((direction * PI) / 4),
+        z = state.z + 2.47 * sin((direction * PI) / 4)
       if (!blocked(x, z, 0.45)) {
-        const { yaw, pitch } = s
+        const { yaw, pitch } = state
         spawn({ x, z })
-        s.yaw = yaw
-        s.pitch = pitch
+        state.yaw = yaw
+        state.pitch = pitch
         return true
       }
     }
@@ -187,367 +312,299 @@ export function createGame(
     return false
   }
   function recall() {
-    if (level(s) > 2) {
+    if (level(state) >= manhuntTier) {
       toast('Lose the patrol first')
       return
     }
-    if (s.job && (race(s.job.id) || [8, 14].includes(s.job.id))) {
+    if (
+      state.job &&
+      (race(state.job.id) || state.job.id === Mission.SleighRide || state.job.id === Mission.IceBreaker)
+    ) {
       fail('Left the course')
     }
     spawn(homePos())
-    s.yaw = PI
-    s.pitch = 0.02
+    state.yaw = PI
+    state.pitch = 0.02
     toast('Back at the lodge · Walk in for HQ')
   }
   function homePos() {
     return { x: 0, z: -313 }
   }
   function adjust(x: number, z: number, delta: number) {
-    const i = district(x, z)
-    s.cheer[i] = clamp(s.cheer[i] + delta, 0, 100)
+    const districtIndex = district(x, z)
+    state.cheer[districtIndex] = clamp(state.cheer[districtIndex] + delta, 0, 100)
   }
-  function panic(x = s.x, z = s.z) {
-    for (let a of people) if (a.kind !== 'Patrol' && dist(a, { x, z }) < 22) a.panic = 5
+  function panic(x = state.x, z = state.z) {
+    for (let agent of people) if (agent.kind !== 'Patrol' && dist(agent, { x, z }) < 22) agent.panic = 5
   }
-  function found(t: Thing) {
-    if (!has(t.id)) s.found.push(t.id)
-    t.m?.setEnabled(false)
+  function found(thing: Thing) {
+    if (!has(thing.id)) state.found.push(thing.id)
+    thing.mesh?.setEnabled(false)
   }
-  const targets = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => prefix + i)
-  function goals(): Goal[] {
-    const j = s.job
-    if (!j) return s.waypoint ? [{ ...s.waypoint, id: 'pin', label: 'Waypoint' }] : []
-    const { id, step } = j
-    function target(name: string, label: string, auto = false) {
-      let p = things.find((t) => t.id === name) || pt(name)
-      return { x: p.x, z: p.z, label, id: name, auto }
-    }
-    function group(names: string[], label: string) {
-      return names.filter((n) => !j!.done.includes(n)).map((n) => target(n, label))
-    }
-    const stash = [target('stash', 'Deposit at the gift vault')]
-    switch (id) {
-      case 0:
-        return group(targets('bulb', 3), 'Disable relay')
-      case 1:
-        return step < 3 ? group(targets('gift', 3), 'Steal parcel') : stash
-      case 2:
-        return step < 2
-          ? group(['bulb4', 'bulb5'], 'Cut tree power')
-          : [{ x: 0, z: 39, id: 'star', label: 'Swap the star' }]
-      case 3:
-      case 4:
-        return people
-          .slice(id === 3 ? 0 : 3, id === 3 ? 3 : 14)
-          .filter((a) => a.down <= 0 && !j.done.includes('npc' + a.phase) && a.m.isEnabled())
-          .map((a) => ({
-            x: a.x,
-            z: a.z,
-            label: id === 3 ? 'Intercept courier' : 'Snowball the patrol',
-            id: 'npc' + a.phase,
-          }))
-      case 5:
-        return step < 3
-          ? group(targets('switch', 3), 'Depot switch')
-          : [target('gift3', 'Recover freight')]
-      case 6:
-        return group(targets('man', 3), 'Flatten snowman')
-      case 7:
-      case 12:
-      case 11:
-        if (step < (id === 11 ? 4 : 8)) {
-          const z = -282 + step * (id === 11 ? 72 : 32),
-            x = id === 12 ? run(1, z) : id === 7 ? sin(step * 1.42) * 5 : 0
-          return [{ x, z, id: 'gate', label: 'Gate ' + (step + 1), auto: true }]
-        }
-        if (step === 4) return [target('gift3', 'Snowmobile · Load freight', true)]
-        if (step === 5) return [target('bulb3', 'Cut Heights lights')]
-        if (step === 6) return [{ x: 0, z: 39, id: 'star', label: 'Black out the tree' }]
-        return stash
-      case 8:
-        return step === 3
-          ? [target('auto', 'Reach garage', true)]
-          : group(['gift22', 'gift9', 'gift24'], 'Drive through cargo').map((g) => ({
-              ...g,
-              auto: true,
-            }))
-      case 9:
-        return group(['bulb6', 'bulb7', 'bulb8'], 'Jam beacon')
-      case 10:
-        return group(targets('sock', 5), 'Find stocking')
-      case 13:
-        return step ? [target('market', 'Return mittens')] : [target('sock5', 'Find mittens')]
-      case 14: {
-        let t = (step * PI) / 3
-        return [
-          {
-            x: -151 + 46 * cos(t),
-            z: 136 + 32 * sin(t),
-            label: 'Ice gate ' + (step + 1),
-            id: 'ice',
-            auto: true,
-          },
-        ]
-      }
-      default:
-        return []
-    }
-  }
-  function objective() {
-    let j = s.job
-    if (!j) return s.waypoint ? 'Follow your waypoint' : 'Open operations to pick a job'
-    return (
-      [
-        'Unplug displays',
-        'Collect marked presents',
-        'Disable tree relays',
-        'Intercept couriers',
-        'Tag patrols with snowballs',
-        'Code · Blue → Gold → Red',
-        'Flatten snowmen',
-        'Ski or sled through gates',
-        'Collect cargo by snowmobile',
-        'Disable lake beacons',
-        'Find gold stockings',
-        'Ski or sled through gates',
-        'Ski through park gates',
-        'Find the mittens',
-        'Drive through ice gates',
-      ][j.id] + (j.id === 5 && j.step < 3 ? '' : '  ' + j.step + ' / ' + total(j.id))
-    )
-  }
-  function total(id: number) {
-    return [3, 4, 3, 3, 3, 4, 3, 8, 4, 3, 5, 8, 8, 2, 6][id]
-  }
+  const goals = () => activeGoals(state, world)
+  const objective = () => objectiveText(state)
   function fail(reason: string) {
-    if (!s.job) return
-    if (s.job.id === 9) s.weather = 0
-    s.job = null
+    if (!state.job) return
+    if (state.job.id === Mission.Whiteout) state.weather = Weather.LightSnow
+    state.job = null
     toast(reason + ' · Retry in Operations')
     save()
   }
   function start(id: number) {
-    if (locked(s, id)) return
-    if (s.job?.id === 9) s.weather = 0
-    if (s.mode === 'Lift') spawn(homePos())
+    if (locked(state, id)) return
+    if (state.job?.id === Mission.Whiteout) state.weather = Weather.LightSnow
+    if (state.mode === 'Lift') spawn(homePos())
     const mission = ops[id]
-    s.job = { id, step: 0, time: mission[3] || 0, done: [], pristine: level(s) < 3 }
-    if (race(id) || id === 11) {
+    state.job = {
+      id,
+      step: 0,
+      time: mission.timeLimit || 0,
+      done: [],
+      pristine: level(state) < manhuntTier,
+    }
+    if (race(id) || id === Mission.ChristmasEve) {
       spawn(homePos())
-      s.mode = 'Skis'
-      weapons.reset(-1)
+      state.mode = 'Skis'
+      weapons.reset(holstered)
+
+      state.z = -305.5
+      if (id === Mission.SlalomSpecial) state.yaw = -0.58
+      heading = state.heading = state.yaw
     }
-    if (id === 9) s.weather = 4
-    if (id === 7 || id === 12 || id === 11) {
-      s.z = -305.5
-      if (id === 12) s.yaw = -0.58
-      heading = s.heading = s.yaw
-    }
-    if (id === 4) {
+    if (id === Mission.Whiteout) state.weather = Weather.Blizzard
+    if (id === Mission.Snowball) {
       if (car()) leave()
-      weapons.reset(-1)
-      s.lastWeapon = 0
-      s.ammo[0] = 8
-      s.reserve[0] = 40
+      weapons.reset(holstered)
+      const launcher = Weapon.SnowballLauncher
+      state.lastWeapon = launcher
+      state.ammo[launcher] = guns[launcher].clip
+      state.reserve[launcher] = guns[launcher].clip * reserveMagazines
     }
-    if (id === 8 || id === 14) {
-      spawn(id === 8 ? { x: 27, z: -24 } : { x: -107, z: 126 })
-      const c = s.cars[3]
-      Object.assign(c, { x: s.x, z: s.z, hp: 100, yaw: 0 })
-      enter(3)
+    if (id === Mission.SleighRide || id === Mission.IceBreaker) {
+      spawn(id === Mission.SleighRide ? { x: 27, z: -24 } : { x: -107, z: 126 })
+      const missionVehicle = state.cars[missionRideIndex]
+      Object.assign(missionVehicle, { x: state.x, z: state.z, hp: 100, yaw: 0 })
+      enter(missionRideIndex)
     }
-    let names = goals().map((t) => t.id)
-    if (id === 5 || id === 11) names.push('gift3')
-    if (id === 11) names.push('bulb3', 'star')
-    if (id === 2) names.push('star')
-    s.found = s.found.filter((q) => !names.includes(q))
-    for (let a of people)
-      if ((id === 4 && a.kind === 'Patrol') || (id === 3 && a.kind === 'Courier')) {
-        a.down = 0
-        a.hp = 2
+    let names = goals().map((thing) => thing.id)
+    if (id === Mission.NorthPoleLogistics || id === Mission.ChristmasEve) names.push('gift3')
+    if (id === Mission.ChristmasEve) names.push('bulb3', 'star')
+    if (id === Mission.Evergreen) names.push('star')
+    state.found = state.found.filter((item) => !names.includes(item))
+    for (let agent of people)
+      if (
+        (id === Mission.Snowball && agent.kind === 'Patrol') ||
+        (id === Mission.ExpressDelivery && agent.kind === 'Courier')
+      ) {
+        agent.down = 0
+        agent.hp = 2
       }
-    if (id === 4 && s.z < -100) spawn({ x: 5, z: -20 })
+    if (id === Mission.Snowball && state.z < -100) spawn({ x: 5, z: -20 })
     toast(
-      mission[0] +
+      mission.name +
         ' · ' +
-        (id === 7
+        (id === Mission.DownhillDash
           ? 'Race parcel loaded'
-          : id === 4
+          : id === Mission.Snowball
             ? 'Press 1 to draw the snowball launcher'
             : objective()),
     )
     save()
   }
   function progress(id: string) {
-    let j = s.job
-    if (!j) return
-    if (j.id === 5 && j.step < 3) {
-      if (id !== ['switch1', 'switch2', 'switch0'][j.step]) {
-        j.step = 0
-        j.done = []
+    let job = state.job
+    if (!job) return
+    if (job.id === Mission.NorthPoleLogistics && job.step < 3) {
+      if (id !== ['switch1', 'switch2', 'switch0'][job.step]) {
+        job.step = 0
+        job.done = []
         toast('Alarm! Try blue → gold → red')
         panic()
         return
       }
     }
-    j.done.push(id)
-    j.step++
+    job.done.push(id)
+    job.step++
     reach = 0.34
-    if (j.step >= total(j.id)) {
-      let earned = ops[j.id][2] + +j.pristine
-      s.credits += earned
-      s.history.push(j.id)
-      if (ops[j.id][3]) {
-        let v = ops[j.id][3]! - j.time
-        s.best[j.id] = min(v, s.best[j.id] ?? Infinity)
+    const mission = ops[job.id]
+    if (job.step >= mission.steps) {
+      let earned = mission.reward + +job.pristine
+      state.credits += earned
+      state.history.push(job.id)
+      if (mission.timeLimit) {
+        let completionTime = mission.timeLimit - job.time
+        state.best[job.id] = min(completionTime, state.best[job.id] ?? Infinity)
       }
-      if (j.id === 13) restore(false)
+      if (job.id === Mission.LostAndFound) restore(false)
       else {
-        adjust(s.x, s.z, -14)
-        s.cheer = s.cheer.map((h) => max(0, h - (j.id === 11 ? 23 : 3)))
+        adjust(state.x, state.z, -14)
+        state.cheer = state.cheer.map((cheer) =>
+          max(0, cheer - (job.id === Mission.ChristmasEve ? 23 : 3)),
+        )
       }
-      if (j.id === 9) s.weather = 0
-      s.job = null
-      toast(ops[j.id][0] + ' complete!  +' + earned + ' bolts' + (j.pristine ? ' · Clean getaway' : ''))
+      if (job.id === Mission.Whiteout) state.weather = Weather.LightSnow
+      state.job = null
+      toast(
+        mission.name + ' complete!  +' + earned + ' bolts' + (job.pristine ? ' · Clean getaway' : ''),
+      )
       save()
-    } else toast((goals()[0]?.label || 'Next target') + ' · ' + j.step + ' / ' + total(j.id))
+    } else toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
   }
   function restore(cost = true) {
-    if (cost && !s.stored) {
+    if (cost && !state.stored) {
       toast('Store a present in the vault first')
       return
     }
-    if (cost) s.stored--
-    s.cheer = s.cheer.map((h) => min(100, h + 20))
+    if (cost) state.stored--
+    state.cheer = state.cheer.map((cheer) => min(100, cheer + 20))
     patrols.clear()
-    s.found = s.found.filter((q) => !/^(bulb|gift|star|man)/.test(q))
+    state.found = state.found.filter((item) => !/^(bulb|gift|star|man)/.test(item))
     toast('Gifts returned · All districts +20 cheer')
     save()
   }
   function deposit() {
-    let near = dist(s, pt('stash')) < 8
+    let near = dist(state, pt('stash')) < 8
     if (near) {
-      if (((s.job?.id === 1 && s.job.step < 3) || (s.job?.id === 11 && s.job.step < 7)) && s.bag) {
+      if (
+        ((state.job?.id === Mission.YuletideRedistribution && state.job.step < 3) ||
+          (state.job?.id === Mission.ChristmasEve && state.job.step < 7)) &&
+        state.bag
+      ) {
         toast('Finish the other objectives before banking gifts')
         return
       }
-      const needed = s.job?.id === 1 ? 3 : s.job?.id === 11 ? 1 : 0
-      if (needed && storeMax() - s.stored < needed) {
+      const needed =
+        state.job?.id === Mission.YuletideRedistribution
+          ? 3
+          : state.job?.id === Mission.ChristmasEve
+            ? 1
+            : 0
+      if (needed && storeMax() - state.stored < needed) {
         toast('Free vault space by returning stored gifts')
         return
       }
-      const n = min(storeMax() - s.stored, s.bag)
-      s.stored += n
-      s.bag -= n
-      s.credits += n
+      const banked = min(storeMax() - state.stored, state.bag)
+      state.stored += banked
+      state.bag -= banked
+      state.credits += banked
       toast(
-        n
-          ? 'Banked ' + n + ' gifts · +' + n + ' bolts'
-          : s.bag
+        banked
+          ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts'
+          : state.bag
             ? 'Vault full · Upgrade storage'
             : 'No gifts to bank',
       )
-      if (n && s.job && goals().some((g) => g.id === 'stash')) progress('stash')
+      if (banked && state.job && goals().some((goal) => goal.id === 'stash')) progress('stash')
       save()
       return
     }
-    if (s.job?.id === 1 || (s.job?.id === 11 && s.job.step >= 5)) {
+    if (
+      state.job?.id === Mission.YuletideRedistribution ||
+      (state.job?.id === Mission.ChristmasEve && state.job.step >= 5)
+    ) {
       toast('Keep marked parcels in your sack for the vault')
       return
     }
-    let c = car() || s.cars.find((c) => dist(c, s) < 4)
-    if (!c) {
+    let vehicle = car() || state.cars.find((vehicle) => dist(vehicle, state) < 4)
+    if (!vehicle) {
       toast('Stand by a snowmobile or the gift vault')
       return
     }
-    if (s.bag && c.load < cargoLimit()) {
-      let n = min(s.bag, cargoLimit() - c.load)
-      c.load += n
-      s.bag -= n
+    if (state.bag && vehicle.load < cargoLimit()) {
+      let loaded = min(state.bag, cargoLimit() - vehicle.load)
+      vehicle.load += loaded
+      state.bag -= loaded
     } else {
-      let n = min(max(0, capacity() - s.bag), c.load)
-      s.bag += n
-      c.load -= n
+      let unloaded = min(max(0, capacity() - state.bag), vehicle.load)
+      state.bag += unloaded
+      vehicle.load -= unloaded
     }
-    toast('Snowmobile cargo  ' + c.load + ' / ' + cargoLimit() + ' · Sack  ' + s.bag)
+    toast('Snowmobile cargo  ' + vehicle.load + ' / ' + cargoLimit() + ' · Sack  ' + state.bag)
   }
-  function deliver(i: number) {
-    let c = s.cars[i]
-    let hill = dist(s, pt('garage')) < 5,
+  function deliver(vehicleIndex: number) {
+    let vehicle = state.cars[vehicleIndex]
+    let hill = dist(state, pt('garage')) < 5,
       x = hill ? 14 : 98,
       z = hill ? -310 : 54
-    if (s.cars.some((a, j) => i !== j && dist(a, { x, z }) < 2.2)) {
+    if (state.cars.some((parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < 2.2)) {
       x += 5
-      if (s.cars.some((a, j) => i !== j && dist(a, { x, z }) < 2.2)) {
+      if (state.cars.some((parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < 2.2)) {
         toast('Move a parked snowmobile to clear the bay')
         return false
       }
     }
-    Object.assign(c, { x, z, yaw: hill ? 0 : PI, hp: 100 })
-    enter(i)
+    Object.assign(vehicle, { x, z, yaw: hill ? 0 : PI, hp: 100 })
+    enter(vehicleIndex)
     return true
   }
-  function enter(i: number) {
-    let c = s.cars[i]
-    if (c.hp <= 0) {
-      c.hp = 100
+  function enter(vehicleIndex: number) {
+    let vehicle = state.cars[vehicleIndex]
+    if (vehicle.hp <= 0) {
+      vehicle.hp = 100
       toast('Snowmobile repair complete')
       return
     }
     still()
-    s.ride = i
-    s.x = c.x
-    s.z = c.z
-    s.yaw = c.yaw
-    s.mode = 'Drive'
-    weapons.reset(-1)
+    state.ride = vehicleIndex
+    state.x = vehicle.x
+    state.z = vehicle.z
+    state.yaw = vehicle.yaw
+    state.mode = 'Drive'
+    weapons.reset(holstered)
   }
-  function use(t: Thing, shot = false) {
-    const target = goals().some((g) => g.id === t.id)
-    if (has(t.id)) return
+  function use(thing: Thing, shot = false) {
+    const target = goals().some((goal) => goal.id === thing.id)
+    if (has(thing.id)) return
     if (
-      (t.id === 'gift3' && ((s.job?.id === 5 && s.job.step < 3) || s.job?.id === 11)) ||
-      (t.id === 'bulb3' && s.job?.id === 11 && s.job.step < 5)
+      (thing.id === 'gift3' &&
+        ((state.job?.id === Mission.NorthPoleLogistics && state.job.step < 3) ||
+          state.job?.id === Mission.ChristmasEve)) ||
+      (thing.id === 'bulb3' && state.job?.id === Mission.ChristmasEve && state.job.step < 5)
     ) {
       toast('Finish the previous stage first')
       return
     }
-    if (target && s.job?.id === 8) {
+    if (target && state.job?.id === Mission.SleighRide) {
       toast('Drive through this parcel to load it')
       return
     }
-    if (t.kind === 'gift' || t.kind === 'man' || t.kind === 'bulb' || t.kind === 'sock') {
-      if (t.kind === 'gift') {
-        if (s.bag >= capacity() && !target) {
+    if (
+      thing.kind === 'gift' ||
+      thing.kind === 'man' ||
+      thing.kind === 'bulb' ||
+      thing.kind === 'sock'
+    ) {
+      if (thing.kind === 'gift') {
+        if (state.bag >= capacity() && !target) {
           toast('Sack full · G by a snowmobile to store')
           return
         }
-        s.bag++
-        equip(-1)
-        toast('Present collected · ' + s.bag + ' in sack')
+        state.bag++
+        equip(holstered)
+        toast('Present collected · ' + state.bag + ' in sack')
       }
-      if (t.kind === 'sock') {
-        s.credits += 2
-        toast(t.name + ' · +2 bolts')
+      if (thing.kind === 'sock') {
+        state.credits += 2
+        toast(thing.name + ' · +2 bolts')
       } else {
-        adjust(t.x, t.z, t.kind === 'bulb' ? -19 : -6)
-        panic(t.x, t.z)
+        adjust(thing.x, thing.z, thing.kind === 'bulb' ? -19 : -6)
+        panic(thing.x, thing.z)
       }
-      found(t)
-      if (target) progress(t.id)
-    } else if (t.kind === 'gun') {
-      let i = +t.id.slice(3)
-      if (!s.owned.includes(i)) s.owned.push(i)
-      found(t)
-      toast(guns[i].name + ' recovered · Press ' + (i + 1) + ' to draw')
-    } else if (t.kind === 'switch') {
-      if (target) progress(t.id)
+      found(thing)
+      if (target) progress(thing.id)
+    } else if (thing.kind === 'gun') {
+      let slot = +thing.id.slice(3)
+      if (!state.owned.includes(slot)) state.owned.push(slot)
+      found(thing)
+      toast(guns[slot].name + ' recovered · Press ' + (slot + 1) + ' to draw')
+    } else if (thing.kind === 'switch') {
+      if (target) progress(thing.id)
       else toast('Depot freight sorter · North Pole Logistics')
-    } else if (t.id === 'stash') deposit()
-    else if (t.id === 'locker') {
+    } else if (thing.id === 'stash') deposit()
+    else if (thing.id === 'locker') {
       const added = weapons.resupply()
-      const healed = 100 - round(s.hp)
-      s.hp = 100
+      const healed = health.max - round(state.hp)
+      state.hp = health.max
       aim = fire = trackingArmory = false
       const gains = [
         added ? '+' + added + ' rounds' : 'Ammo full',
@@ -559,143 +616,132 @@ export function createGame(
           : 'Armory · Ammo and health already full',
       )
       save()
-    } else if (t.kind === 'facility')
-      open(t.id === 'hq' ? 'Operations' : t.id === 'garage' || t.id === 'auto' ? 'Garage' : 'Workshop')
-    else if (t.kind === 'lift') {
-      if (t.id === 'lift' && level(s) > 2) {
+    } else if (thing.kind === 'facility')
+      open(
+        thing.id === 'hq'
+          ? 'Operations'
+          : thing.id === 'garage' || thing.id === 'auto'
+            ? 'Garage'
+            : 'Workshop',
+      )
+    else if (thing.kind === 'lift') {
+      if (thing.id === 'lift' && level(state) >= manhuntTier) {
         toast('Lose your tail first')
         return
       }
       still()
-      transit = t.id === 'lift' ? 1 : -1
-      s.mode = 'Lift'
-      s.ride = -1
-      weapons.reset(-1)
-      s.yaw = 0
-      s.pitch = 0.22
-      s.z = transit === 1 ? -38 : -312
+      transit = thing.id === 'lift' ? 1 : -1
+      state.mode = 'Lift'
+      state.ride = -1
+      weapons.reset(holstered)
+      state.yaw = 0
+      state.pitch = 0.22
+      state.z = transit === 1 ? chairlift.baseZ : chairlift.topZ
     }
     if (!shot) reach = 0.35
   }
   function near() {
-    let j = s.job,
-      go = goals().find((g) => dist(s, g) < 4.5)
-    if (go && ['star', 'market'].includes(go.id) && !car())
+    let job = state.job,
+      goal = goals().find((goal) => dist(state, goal) < 4.5)
+    if (goal && ['star', 'market'].includes(goal.id) && !car())
       return {
-        label: go.label,
+        label: goal.label,
         act: () => {
-          if (go.id === 'star') {
-            s.found.push('star')
+          if (goal.id === 'star') {
+            state.found.push('star')
             panic()
           }
-          progress(go.id)
+          progress(goal.id)
         },
       }
     if (car()) return { label: 'Exit Snowmobile', act: leave }
-    if (go && j?.id === 3)
+    if (goal && job?.id === Mission.ExpressDelivery)
       return {
         label: 'Snatch delivery',
         act: () => {
-          s.bag++
+          state.bag++
           panic()
-          progress(go.id)
+          progress(goal.id)
         },
       }
-    let t = things
+    let thing = things
       .filter(
-        (a) =>
-          !has(a.id) &&
-          a.kind !== 'door' &&
-          (!a.m || a.m.isEnabled()) &&
-          dist(s, a) < (a.kind === 'facility' ? 3.6 : 3),
+        (candidate) =>
+          !has(candidate.id) &&
+          candidate.kind !== 'door' &&
+          (!candidate.mesh || candidate.mesh.isEnabled()) &&
+          dist(state, candidate) < (candidate.kind === 'facility' ? facilityRange : 3),
       )
-      .sort((a, b) => dist(s, a) - dist(s, b))[0]
-    if (t?.id === 'locker')
+      .sort((first, second) => dist(state, first) - dist(state, second))[0]
+    if (thing?.id === 'locker')
       return {
         label:
-          weapons.missingRounds || s.hp < 100
+          weapons.missingRounds || state.hp < health.max
             ? 'Armory · Refill ammo & health free'
             : 'Armory · Ammo & health full',
-        act: () => use(t),
+        act: () => use(thing),
       }
-    if (t) return { label: t.name, act: () => use(t) }
-    let i = s.cars.findIndex((a) => dist(s, a) < 3.85)
-    if (i >= 0)
+    if (thing) return { label: thing.name, act: () => use(thing) }
+    let vehicleIndex = state.cars.findIndex((vehicle) => dist(state, vehicle) < 3.85)
+    if (vehicleIndex >= 0)
       return {
-        label: (s.cars[i].hp <= 0 ? 'Repair ' : 'Drive ') + 'Snowmobile',
-        act: () => enter(i),
+        label: (state.cars[vehicleIndex].hp <= 0 ? 'Repair ' : 'Drive ') + 'Snowmobile',
+        act: () => enter(vehicleIndex),
       }
-    let a = people.find((a) => a.m.isEnabled() && !(s.heat && a.kind === 'Patrol') && dist(s, a) < 2.4)
-    if (a)
+    let agent = people.find(
+      (agent) =>
+        agent.mesh.isEnabled() && !(state.heat && agent.kind === 'Patrol') && dist(state, agent) < 2.4,
+    )
+    if (agent)
       return {
-        label: 'Talk to ' + a.kind.toLowerCase(),
+        label: 'Talk to ' + agent.kind.toLowerCase(),
         act: () => {
-          if (event > 0) {
-            s.credits++
-            event = 0
+          if (boltEventRemaining > 0) {
+            state.credits++
+            boltEventRemaining = 0
             toast('Found a lost bolt · +1')
             return
           }
           toast(
-            a.kind +
+            agent.kind +
               ' · ' +
-              (s.heat > 1
+              (state.heat > 1
                 ? 'That’s the one! Call the cocoa cops!'
-                : avg(s) < 60
+                : avg(state) < 60
                   ? 'We had a tree here. I think.'
-                  : a.kind === 'Courier'
+                  : agent.kind === 'Courier'
                     ? 'One more shift and I’m switching to email.'
                     : [
                         'The lake is faster than the road.',
                         'Someone left a case in the ice cave.',
                         'I was promised a silent night.',
-                      ][a.phase % 3]),
+                      ][agent.phase % 3]),
           )
         },
       }
   }
-  // Static obstacles overlap a small set of 12 m cells. Pad each cell by
-  // the maximum vehicle radius to keep collision queries local at ski speeds.
-  const cells = new Map<number, typeof walls>()
-  const cell = (v: number) => Math.floor(v / 12)
-  const cellId = (x: number, z: number) => x + z * 128
-  for (const wall of walls) {
-    for (let x = cell(wall.x - wall.w - 1.1); x <= cell(wall.x + wall.w + 1.1); x++)
-      for (let z = cell(wall.z - wall.d - 1.1); z <= cell(wall.z + wall.d + 1.1); z++) {
-        const key = cellId(x, z)
-        if (!cells.has(key)) cells.set(key, [])
-        cells.get(key)!.push(wall)
-      }
+  const { blocked: blockedAtHeight, intersects } = createCollisionMap(walls, hasUpgrade)
+  function blocked(x: number, z: number, radius: number, height = ground(state.x, state.z) + air) {
+    return blockedAtHeight(x, z, radius, height)
   }
-  function blocked(x: number, z: number, r: number, height = ground(s.x, s.z) + air) {
-    if (abs(x) > 214 || z > 190 || z < -345) return true
-    if (!up(7) && abs(x - run(3, -251)) < 6 && abs(z + 251) < r + 0.21) return true
-    if (!up(5) && abs(x) < 2 && abs(z + 332) < r + 0.25) return true
-    if (up(5) && abs(z + 337) < 5 && abs(x) < 8 && (abs(x) > 6.5 || z < -340)) return true
-    const nearby = cells.get(cellId(cell(x), cell(z)))
-    if (!nearby) return false
-    for (const w of nearby)
-      if (abs(x - w.x) < w.w + r && abs(z - w.z) < w.d + r && height < w.h) return true
-    return false
-  }
-  const jax = companion(s, blocked)
+  const jax = companion(state, blocked)
   function toggleJax() {
-    s.jaxFollowing = !s.jaxFollowing
+    state.jaxFollowing = !state.jaxFollowing
     jax.place()
-    toast(s.jaxFollowing ? 'Jax is following you' : 'Jax is resting at the lair')
+    toast(state.jaxFollowing ? 'Jax is following you' : 'Jax is resting at the lair')
     save()
   }
-  function hurt(n: number) {
-    s.hp = max(0, s.hp - n)
+  function hurt(damage: number) {
+    state.hp = max(0, state.hp - damage)
     flash = 0.35
     shake = 0.29
-    regen = 6
-    if (!s.hp) busted()
+    regenDelay = health.regenDelay
+    if (!state.hp) busted()
   }
   function busted() {
-    const lost = Math.ceil(s.bag / 2)
-    s.bag -= lost
-    s.hp = 100
+    const lost = Math.ceil(state.bag / 2)
+    state.bag -= lost
+    state.hp = health.max
     patrols.clear()
     spawn(homePos())
     fail('Busted')
@@ -708,30 +754,34 @@ export function createGame(
   }
   function mode(name: string) {
     if (car() || transit || fallen > 0) return
-    if (s.mode === 'Sled' && s.bag > (up(2) ? 12 : 6)) {
+    if (state.mode === 'Sled' && state.bag > sackCapacity()) {
       toast('Move sled cargo to a snowmobile first')
       return
     }
-    if (!ski(s)) heading = s.heading = s.yaw
-    s.mode = s.mode === name ? 'Boots' : name
+    if (!ski(state)) heading = state.heading = state.yaw
+    state.mode = state.mode === name ? 'Boots' : name
     turn = scrape = 0
     roll = 0
-    toast(s.mode + ' · ' + (ski(s) ? 'A / D carve   S brake   Middle click to face forward' : 'On foot'))
+    toast(
+      state.mode +
+        ' · ' +
+        (ski(state) ? 'A / D carve   S brake   Middle click to face forward' : 'On foot'),
+    )
   }
   function trackArmory() {
     trackingArmory = !trackingArmory
     toast(trackingArmory ? 'Armory marked · Inside the summit lodge' : 'Armory marker removed')
   }
-  function equip(n: number) {
-    weapons.select(n)
-    if (s.weapon < 0) aim = fire = false
+  function equip(slot: number) {
+    weapons.select(slot)
+    if (state.weapon < 0) aim = fire = false
   }
   function input(code: string) {
     if (code === 'Escape') {
       open('Pause')
       return
     }
-    const key = Object.keys(s.settings.keys).find((k) => s.settings.keys[k] === code)
+    const key = Object.keys(state.settings.keys).find((binding) => state.settings.keys[binding] === code)
     if (key === 'Map' || key === 'Operations' || key === 'Inventory' || key === 'Pause') {
       open(key)
       return
@@ -740,7 +790,7 @@ export function createGame(
     if (key === 'Jax') toggleJax()
     if (transit) {
       if (key === 'Interact') {
-        spawn({ x: -14, z: s.z })
+        spawn({ x: -14, z: state.z })
       }
       return
     }
@@ -748,691 +798,698 @@ export function createGame(
     if (key === 'Skis') mode('Skis')
     if (key === 'Sled') mode('Sled')
     if (key === 'Recall') recall()
-    if (key === 'Holster') equip(s.weapon < 0 ? s.lastWeapon : -1)
+    if (key === 'Holster') equip(state.weapon < 0 ? state.lastWeapon : holstered)
     if (key === 'Jump' && !car() && air === 0 && fallen <= 0) {
       // Jump relative to the running surface, retaining downhill velocity.
-      vy = tangentSpeed(s.x, s.z, vx, vz) + (ski(s) ? 5.25 : 5.9)
+      vy =
+        tangentSpeed(state.x, state.z, vx, vz) +
+        (ski(state) ? movement.skiJumpVelocity : movement.jumpVelocity)
       air = 0.001
       sound('jump')
     }
     if (key === 'Reload') weapons.refill()
     if (key === 'Interact') near()?.act()
     if (key === 'Deposit') deposit()
-    if (key === 'Drop' && s.bag > 0 && s.job?.id !== 1 && s.job?.id !== 11) {
-      s.bag--
-      adjust(s.x, s.z, 5)
+    if (
+      key === 'Drop' &&
+      state.bag > 0 &&
+      state.job?.id !== Mission.YuletideRedistribution &&
+      state.job?.id !== Mission.ChristmasEve
+    ) {
+      state.bag--
+      adjust(state.x, state.z, 5)
       toast('Gift returned · +5 local cheer')
     }
   }
-  function move(dt: number) {
-    if (transit) {
-      s.z -= transit * dt * 22
-      s.x = -16
-      if (s.z <= -312 || s.z >= -38) {
-        spawn({ x: -14, z: transit === 1 ? -310 : -40 })
-        toast('Lift arrival')
-      }
-      return
+  type Ride = Save['cars'][number]
+  function rideLift(dt: number) {
+    const { riderSpeed, centerX, laneOffset, topZ, baseZ, exitOffset } = chairlift
+    state.z -= transit * dt * riderSpeed
+    state.x = centerX + laneOffset
+    if (state.z <= topZ || state.z >= baseZ) {
+      spawn({ x: state.x + exitOffset, z: transit === 1 ? topZ + exitOffset : baseZ - exitOffset })
+      toast('Lift arrival')
     }
-    let f = +pressed('Forward') - +pressed('Back'),
-      a = +pressed('Right') - +pressed('Left'),
-      ride = car(),
-      ice = surface(s.x, s.z) === 'Ice',
-      sl = s.mode === 'Sled'
-    const r = ride ? 0.62 : 0.37
-    if (fallen > 0) {
-      vx = vz = 0
-      fallen = max(0, fallen - dt)
-    } else if (ride) {
-      const step = motor.drive(
-        {
-          x: s.x,
-          z: s.z,
-          yaw: ride.yaw,
-          vx,
-          vz,
-          cargo: ride.load,
-          throttle: f,
-          steer: a,
-          brake: pressed('Jump'),
-          storm: s.weather === 4,
-        },
-        dt,
+  }
+  function drive(ride: Ride, forwardInput: number, strafeInput: number, dt: number) {
+    const step = motor.drive(
+      {
+        x: state.x,
+        z: state.z,
+        yaw: ride.yaw,
+        vx,
+        vz,
+        cargo: ride.load,
+        throttle: forwardInput,
+        steer: strafeInput,
+        brake: pressed('Jump'),
+        storm: state.weather === Weather.Blizzard,
+      },
+      dt,
+    )
+    vx = step.vx
+    vz = step.vz
+    ride.yaw += step.yawStep
+    state.yaw += step.yawStep
+    scrape = motor.slip
+  }
+  function slideDownhill(forwardInput: number, strafeInput: number, dt: number) {
+    const sledding = state.mode === 'Sled'
+    const slide = glide(
+      {
+        x: state.x,
+        z: state.z,
+        heading,
+        vx,
+        vz,
+        side: turn,
+        turn: strafeInput,
+        push: forwardInput,
+        sled: sledding,
+        racing: sledding ? state.comet : hasUpgrade(Upgrade.RacingEdges),
+        storm: state.weather === Weather.Blizzard,
+        airborne: air > 0,
+      },
+      dt,
+    )
+    vx = slide.vx
+    vz = slide.vz
+    turn = slide.edge
+    heading = state.heading = slide.heading
+    state.yaw += slide.steering
+    scrape = slide.scrape
+    if (
+      !air &&
+      speed > spray.ski.minSpeed &&
+      rand() < dt * (spray.ski.rate + scrape * spray.ski.scrapeRate)
+    ) {
+      const side = turn > 0 ? -1 : 1
+      burst(
+        new Vector3(
+          state.x + side * spray.ski.side * cos(heading) + sin(heading) * spray.ski.forward,
+          ground(state.x, state.z) + spray.ski.height,
+          state.z - side * spray.ski.side * sin(heading) + cos(heading) * spray.ski.forward,
+        ),
+        1,
+        particleType.snow,
       )
-      vx = step.vx
-      vz = step.vz
-      ride.yaw += step.yawStep
-      s.yaw += step.yawStep
-      scrape = motor.slip
-    } else if (ski(s)) {
-      const slide = glide(
-        {
-          x: s.x,
-          z: s.z,
-          heading,
-          vx,
-          vz,
-          side: turn,
-          turn: a,
-          push: f,
-          sled: sl,
-          racing: sl ? s.comet : up(0),
-          storm: s.weather === 4,
-          airborne: air > 0,
-        },
-        dt,
-      )
-      vx = slide.vx
-      vz = slide.vz
-      turn = slide.edge
-      heading = s.heading = slide.heading
-      s.yaw += slide.steering
-      scrape = slide.scrape
-      if (!air && speed > 5 && rand() < dt * (4 + scrape * 42)) {
-        const side = turn > 0 ? -1 : 1
-        burst(
-          new V(
-            s.x + side * 0.52 * cos(heading) + sin(heading) * 1.35,
-            ground(s.x, s.z) + 0.15,
-            s.z - side * 0.52 * sin(heading) + cos(heading) * 1.35,
-          ),
-          1,
-          0,
-        )
-      }
-    } else {
-      let v = (pressed('Crouch') ? 2.8 : pressed('Sprint') ? 10.2 : 5.6) / max(1, hypot(a, f)),
-        k = clamp(dt * (ice ? 3 : air > 0.1 ? 4.7 : 15))
-      vx += ((sin(s.yaw) * f + cos(s.yaw) * a) * v - vx) * k
-      vz += ((cos(s.yaw) * f - sin(s.yaw) * a) * v - vz) * k
     }
-    speed = hypot(vx, vz)
-    let fromZ = s.z,
-      h = ground(s.x, s.z),
-      dx = vx * dt,
-      dz = vz * dt,
-      impact = 0
+  }
+  function walk(forwardInput: number, strafeInput: number, dt: number) {
+    const ice = surface(state.x, state.z) === 'Ice'
+    const walkSpeed =
+        (pressed('Crouch')
+          ? movement.crouchSpeed
+          : pressed('Sprint')
+            ? movement.sprintSpeed
+            : movement.walkSpeed) / max(1, hypot(strafeInput, forwardInput)),
+      response = clamp(
+        dt *
+          (ice
+            ? movement.iceResponse
+            : air > movement.airThreshold
+              ? movement.airResponse
+              : movement.groundResponse),
+      )
+    vx += ((sin(state.yaw) * forwardInput + cos(state.yaw) * strafeInput) * walkSpeed - vx) * response
+    vz += ((cos(state.yaw) * forwardInput - sin(state.yaw) * strafeInput) * walkSpeed - vz) * response
+  }
+  function moveHorizontally(radius: number, dt: number) {
+    const dx = vx * dt,
+      dz = vz * dt
+    let impact = 0
     const blockedMove = (x: number, z: number) =>
-      blocked(x, z, r) ||
-      s.cars.some(
-        (c, i) =>
-          s.ride !== i && hypot(c.x - x, c.z - z) < 0.59 + r && hypot(c.x - x, c.z - z) < dist(s, c),
+      blocked(x, z, radius) ||
+      state.cars.some(
+        (vehicle, index) =>
+          state.ride !== index &&
+          hypot(vehicle.x - x, vehicle.z - z) < movement.parkedRadius + radius &&
+          hypot(vehicle.x - x, vehicle.z - z) < dist(state, vehicle),
       )
-    if (!blockedMove(s.x + dx, s.z)) s.x += dx
+    if (!blockedMove(state.x + dx, state.z)) state.x += dx
     else {
       impact = abs(vx)
       vx = 0
     }
-    if (!blockedMove(s.x, s.z + dz)) s.z += dz
+    if (!blockedMove(state.x, state.z + dz)) state.z += dz
     else {
       impact = max(impact, abs(vz))
       vz = 0
     }
-    const nh = ground(s.x, s.z)
-    if (ride) {
-      const landing = motor.suspend(s.x, s.z, ride.yaw, h, nh, dt)
-      air = motor.airborne ? max(0.001, motor.travel) : 0
-      if (landing > 1.55) {
-        sound('land', clamp(landing / 7, 0.28, 1))
-        shake = min(0.16, landing * 0.012)
-        burst(new V(s.x + sin(ride.yaw), nh + 0.13, s.z + cos(ride.yaw)), 6)
-        if (landing > 15) impact = max(impact, landing * 0.82)
-      }
-      if (!air && speed > 4 && rand() < dt * (6 + scrape * 35)) {
-        const side = motor.steering > 0 ? -1 : 1
-        const px = s.x + 1.45 * sin(ride.yaw) + side * 0.55 * cos(ride.yaw)
-        const pz = s.z + 1.45 * cos(ride.yaw) - side * 0.55 * sin(ride.yaw)
-        burst(new V(px, ground(px, pz) + 0.12, pz), 2)
-      }
-    } else if (air > 0) {
-      air += h - nh + vy * dt - 8 * dt * dt
-      vy -= 16 * dt
+
+    return impact
+  }
+
+  function updateSuspension(ride: Ride, priorGround: number, nextGround: number, dt: number) {
+    const landing = motor.suspend(state.x, state.z, ride.yaw, priorGround, nextGround, dt)
+    air = motor.airborne ? max(movement.airborneGap, motor.travel) : 0
+    if (landing > landingRules.motorThreshold) {
+      sound('land', clamp(landing / landingRules.motorVolumeSpeed, 0.28, 1))
+      shake = min(landingRules.maxMotorShake, landing * landingRules.motorShake)
+      burst(new Vector3(state.x + sin(ride.yaw), nextGround + 0.13, state.z + cos(ride.yaw)), 6)
+    }
+    if (
+      !air &&
+      speed > spray.motor.minSpeed &&
+      rand() < dt * (spray.motor.rate + scrape * spray.motor.scrapeRate)
+    ) {
+      const side = motor.steering > 0 ? -1 : 1
+      const sprayX =
+        state.x + spray.motor.forward * sin(ride.yaw) + side * spray.motor.side * cos(ride.yaw)
+      const sprayZ =
+        state.z + spray.motor.forward * cos(ride.yaw) - side * spray.motor.side * sin(ride.yaw)
+      burst(new Vector3(sprayX, ground(sprayX, sprayZ) + spray.motor.height, sprayZ), 2)
+    }
+
+    return landing > landingRules.hardSpeed ? landing * landingRules.motorImpact : 0
+  }
+
+  function updateJump(fromZ: number, priorGround: number, nextGround: number, dt: number) {
+    let impact = 0
+    if (air > 0) {
+      air += priorGround - nextGround + vy * dt - 0.5 * movement.jumpGravity * dt * dt
+      vy -= movement.jumpGravity * dt
       if (air <= 0) {
-        const closing = tangentSpeed(s.x, s.z, vx, vz) - vy
+        const closing = tangentSpeed(state.x, state.z, vx, vz) - vy
         const sideways = abs(vx * cos(heading) - vz * sin(heading))
-        if (closing > 15 || (ski(s) && sideways > 17 && closing > 8)) impact = max(impact, 15)
+        if (
+          closing > landingRules.hardSpeed ||
+          (ski(state) && sideways > landingRules.sidewaysSpeed && closing > landingRules.sidewaysClosing)
+        )
+          impact = landingRules.wipeoutImpact
         air = vy = 0
-        shake = min(0.14, closing * 0.009)
-        sound('land', clamp(closing / 8, 0.3, 1))
-        if (ski(s)) burst(new V(s.x + sin(heading), nh + 0.16, s.z + cos(heading)), 6)
+        shake = min(landingRules.maxShake, closing * landingRules.shake)
+        sound('land', clamp(closing / landingRules.volumeSpeed, 0.3, 1))
+        if (ski(state))
+          burst(new Vector3(state.x + sin(heading), nextGround + 0.16, state.z + cos(heading)), 6)
       }
-    } else if (ski(s) && vz > 6 && crossesLip(s.x, fromZ, s.z)) {
+    } else if (ski(state) && vz > takeoff.minSpeed && crossesLip(state.x, fromZ, state.z)) {
       // Read the uphill face before the lip, not the steep drop on its back.
-      vy = clamp((nh - h) / dt + 1.4, -6, 7)
-      air = 0.001
+      vy = clamp(
+        (nextGround - priorGround) / dt + takeoff.boost,
+        takeoff.minVertical,
+        takeoff.maxVertical,
+      )
+      air = movement.airborneGap
       sound('jump')
     }
-    speed = hypot(vx, vz)
-    if (!air && s.mode === 'Boots' && speed > 0.3) {
+
+    return impact
+  }
+
+  function updateFootsteps(dt: number) {
+    if (!air && state.mode === 'Boots' && speed > footsteps.minSpeed) {
       stride += speed * dt
-      if (stride > (pressed('Sprint') ? 1.68 : 1.26)) {
-        sound('step', pressed('Crouch') ? 0.32 : 0.81)
+      if (stride > (pressed('Sprint') ? footsteps.sprintStride : footsteps.walkStride)) {
+        sound('step', pressed('Crouch') ? footsteps.quiet : footsteps.normal)
         stride = 0
       }
     } else stride = 0
-    if (impact > 10) {
-      shake = 0.25
-      sound('crash')
-      if (ride) {
-        ride.hp = max(0, ride.hp - round(impact * 1.6))
-        vx *= 0.16
-        vz *= 0.16
-        if (!ride.hp) {
-          leave()
-          toast('Wrecked · E to repair')
-        }
-      } else if (ski(s)) {
-        fallen = 0.82
-        vx = vz = speed = turn = scrape = 0
-        toast('Wipeout!')
+  }
+  function crash(impact: number, ride: Ride | undefined) {
+    shake = movement.crashShake
+    sound('crash')
+    if (ride) {
+      ride.hp = max(0, ride.hp - round(impact * movement.hullDamage))
+      vx *= movement.crashRetention
+      vz *= movement.crashRetention
+      if (!ride.hp) {
+        leave()
+        toast('Wrecked · E to repair')
       }
-      hurt(round(impact * 0.7))
+    } else if (ski(state)) {
+      fallen = movement.wipeoutSeconds
+      vx = vz = speed = turn = scrape = 0
+      toast('Wipeout!')
     }
+    hurt(round(impact * movement.playerDamage))
+  }
+
+  function move(dt: number) {
+    if (transit) return rideLift(dt)
+    const forwardInput = +pressed('Forward') - +pressed('Back')
+    const strafeInput = +pressed('Right') - +pressed('Left')
+    const ride = car()
+    if (fallen > 0) {
+      vx = vz = 0
+      fallen = max(0, fallen - dt)
+    } else if (ride) drive(ride, forwardInput, strafeInput, dt)
+    else if (ski(state)) slideDownhill(forwardInput, strafeInput, dt)
+    else walk(forwardInput, strafeInput, dt)
+
+    // Spray uses the speed before collision. Footsteps and banking use the resolved speed.
+    speed = hypot(vx, vz)
+    const fromZ = state.z
+    const priorGround = ground(state.x, state.z)
+    const wallImpact = moveHorizontally(ride ? movement.rideRadius : movement.bodyRadius, dt)
+    const nextGround = ground(state.x, state.z)
+    const landingImpact = ride
+      ? updateSuspension(ride, priorGround, nextGround, dt)
+      : updateJump(fromZ, priorGround, nextGround, dt)
+    speed = hypot(vx, vz)
+    updateFootsteps(dt)
+    const impact = max(wallImpact, landingImpact)
+    if (impact > movement.crashThreshold) crash(impact, ride)
     if (ride && car()) {
-      ride.x = s.x
-      ride.z = s.z
+      ride.x = state.x
+      ride.z = state.z
       snowmobileContacts(ride.yaw)
     }
-    const lean = ski(s) ? turn * clamp(speed / 7) : ride ? motor.lean * 3 : 0
-    bank += (lean - bank) * (1 - Math.exp(-8 * dt))
+    const lean = ski(state)
+      ? turn * clamp(speed / movement.skiBankSpeed)
+      : ride
+        ? motor.lean * movement.motorLeanScale
+        : 0
+    bank += (lean - bank) * (1 - Math.exp(-movement.bankResponse * dt))
   }
-  function particle(p: V, v: V, t: number, id: number, damage = 0, enemy = false) {
-    let m = shapes[id].clone('fx')
-    m.setEnabled(true)
-    m.position.copyFrom(p)
-    if (!damage) m.scaling.setAll(0.46)
-    particles.push({ m, v, t, id, damage, enemy })
+  function particle(
+    position: Vector3,
+    velocity: Vector3,
+    lifetime: number,
+    id: number,
+    damage = 0,
+    enemy = false,
+  ) {
+    let mesh = shapes[id].clone('fx')
+    mesh.setEnabled(true)
+    mesh.position.copyFrom(position)
+    if (!damage) mesh.scaling.setAll(0.46)
+    particles.push({ mesh, velocity, lifetime, id, damage, enemy })
   }
-  function burst(p: V, n = 8, c = 0) {
-    for (let i = 0; i < n; i++)
-      particle(p, new V(rand() * 7 - 3.5, rand() * 5, rand() * 7 - 3.5), 0.24 + rand() * 0.18, c)
+  function burst(position: Vector3, count = 8, colorIndex = particleType.snow) {
+    for (let index = 0; index < count; index++)
+      particle(
+        position,
+        new Vector3(rand() * 7 - 3.5, rand() * 5, rand() * 7 - 3.5),
+        0.24 + rand() * 0.18,
+        colorIndex,
+      )
   }
-  function harm(a: Agent, damage: number, source: number) {
-    if (a.down > 0 || !a.m.isEnabled()) return
-    a.hp -= damage
-    const killed = a.hp <= 0
-    patrols.assault(killed, source === -1, a.kind === 'Patrol')
-    if (a.kind === 'Patrol' && s.job?.id === 4 && source === 0 && !s.job.done.includes('npc' + a.phase))
-      progress('npc' + a.phase)
-    panic(a.x, a.z)
+  function harm(agent: Agent, damage: number, source: number) {
+    if (agent.down > 0 || !agent.mesh.isEnabled()) return
+    agent.hp -= damage
+    const killed = agent.hp <= 0
+    patrols.assault(killed, source === vehicleImpact, agent.kind === 'Patrol')
+    if (
+      agent.kind === 'Patrol' &&
+      state.job?.id === Mission.Snowball &&
+      source === Weapon.SnowballLauncher &&
+      !state.job.done.includes('npc' + agent.phase)
+    )
+      progress('npc' + agent.phase)
+    panic(agent.x, agent.z)
     hit = 0.24
     if (!killed) return
     fatalHit = 0.46
-    a.down = 25
-    a.m.setEnabled(false)
-    patrols.watching.delete(a)
-    if (a.kind === 'Patrol') s.credits++
-    burst(a.m.position.add(new V(0, 1, 0)), 14)
+    agent.down = 25
+    agent.mesh.setEnabled(false)
+    patrols.removeObserver(agent)
+    if (agent.kind === 'Patrol') state.credits++
+    burst(agent.mesh.position.add(new Vector3(0, 1, 0)), 14)
   }
   const touching = new Set<Agent>()
   function snowmobileContacts(yaw: number) {
     // At 120 Hz the chassis travels less than half a metre per step.
     // Count a contact once, until the rider and pedestrian separate.
-    const sx = sin(yaw),
-      sz = cos(yaw),
+    const forwardX = sin(yaw),
+      forwardZ = cos(yaw),
       y = bodyHeight()
-    for (const a of people) {
-      const dx = a.x - s.x,
-        dz = a.z - s.z
-      const along = dx * sx + dz * sz,
-        side = dx * sz - dz * sx
+    for (const agent of people) {
+      const dx = agent.x - state.x,
+        dz = agent.z - state.z
+      const along = dx * forwardX + dz * forwardZ,
+        side = dx * forwardZ - dz * forwardX
       if (
-        !a.m.isEnabled() ||
-        abs(along) > 1.62 ||
-        abs(side) > 0.88 ||
-        y > a.m.position.y + 1.55 ||
-        y < a.m.position.y - 1.1
+        !agent.mesh.isEnabled() ||
+        abs(along) > impactRules.halfLength ||
+        abs(side) > impactRules.halfWidth ||
+        y > agent.mesh.position.y + impactRules.above ||
+        y < agent.mesh.position.y - impactRules.below
       ) {
-        touching.delete(a)
+        touching.delete(agent)
         continue
       }
-      if (speed < 3 || touching.has(a) || dx * vx + dz * vz < 0) continue
-      touching.add(a)
-      const lethal = speed >= 8
-      harm(a, lethal ? 2 : 1, -1)
-      vx *= 0.84
-      vz *= 0.84
+      if (speed < impactRules.injurySpeed || touching.has(agent) || dx * vx + dz * vz < 0) continue
+      touching.add(agent)
+      const lethal = speed >= impactRules.lethalSpeed
+      harm(agent, lethal ? 2 : 1, vehicleImpact)
+      vx *= impactRules.retainedSpeed
+      vz *= impactRules.retainedSpeed
       speed = hypot(vx, vz)
       shake = 0.14
       sound('impact', clamp(speed / 14, 0.34, 1))
-      burst(new V(a.x, y + 0.65, a.z), 8)
+      burst(new Vector3(agent.x, y + 0.65, agent.z), 8)
     }
   }
-  const personAt = (p: V) =>
+  const personAt = (point: Vector3) =>
     people.find(
-      (a) => a.m.isEnabled() && a.down <= 0 && dist(a, p) < 0.56 && abs(p.y - a.m.position.y - 1) < 1,
+      (agent) =>
+        agent.mesh.isEnabled() &&
+        agent.down <= 0 &&
+        dist(agent, point) < 0.56 &&
+        abs(point.y - agent.mesh.position.y - 1) < 1,
     )
-  function strike(p: V, damage: number, r: number, projectile = s.weapon) {
-    if (r === 0) {
+  function strike(point: Vector3, damage: number, radius: number, projectile = state.weapon) {
+    if (radius === 0) {
       // A single ray damages precisely the body it intersected.
-      const a = personAt(p)
-      if (a) harm(a, damage, projectile)
+      const agent = personAt(point)
+      if (agent) harm(agent, damage, projectile)
     } else {
-      for (const a of people) {
-        if (!a.m.isEnabled()) continue
-        const dy = max(0, abs(p.y - a.m.position.y - 1) - 0.72)
-        if (hypot(a.x - p.x, dy, a.z - p.z) < r + 0.45) harm(a, damage, projectile)
+      for (const agent of people) {
+        if (!agent.mesh.isEnabled()) continue
+        const dy = max(0, abs(point.y - agent.mesh.position.y - 1) - 0.72)
+        if (hypot(agent.x - point.x, dy, agent.z - point.z) < radius + 0.45)
+          harm(agent, damage, projectile)
       }
     }
-    for (let t of things)
+    for (let thing of things)
       if (
-        !has(t.id) &&
-        ['bulb', 'man'].includes(t.kind) &&
-        dist(t, p) < r + 1 &&
-        abs(p.y - t.y - 1.5) < r + 1.65
+        !has(thing.id) &&
+        ['bulb', 'man'].includes(thing.kind) &&
+        dist(thing, point) < radius + 1 &&
+        abs(point.y - thing.y - 1.5) < radius + 1.65
       )
-        use(t, true)
-    sound('impact', clamp(1 - dist(p, s) / 55, 0.12, 1))
-    burst(p, 9, 1)
+        use(thing, true)
+    sound('impact', clamp(1 - dist(point, state) / 55, 0.12, 1))
+    burst(point, 9, particleType.spark)
   }
-  function intersects(p: V) {
-    if (p.y < ground(p.x, p.z)) return true
-    for (let w of cells.get(cellId(cell(p.x), cell(p.z))) ?? [])
-      if (abs(w.x - p.x) < w.w && abs(w.z - p.z) < w.d && p.y < w.h) return true
-    return false
-  }
-  const collide = (p: V) =>
-    !!personAt(p) ||
+  const collide = (point: Vector3) =>
+    !!personAt(point) ||
     things.some(
-      (t) =>
-        ['bulb', 'man'].includes(t.kind) &&
-        !has(t.id) &&
-        dist(t, p) < 0.79 &&
-        abs(p.y - t.y - 1.5) < 1.65,
+      (thing) =>
+        ['bulb', 'man'].includes(thing.kind) &&
+        !has(thing.id) &&
+        dist(thing, point) < 0.79 &&
+        abs(point.y - thing.y - 1.5) < 1.65,
     )
+  function fireWeapon(slot: number) {
+    const gun = guns[slot]
+    const buffered = weapons.pendingShot
+    weapons.pendingShot = false
+    if (!state.ammo[slot]) {
+      weapons.refill()
+      // A buffered click survives auto-reload but not a switch or holster.
+      weapons.pendingShot = buffered && weapons.reload > 0
+      if (!state.reserve[slot]) {
+        toast('Out of ammo · Mark the Armory in Inventory')
+        fire = false
+      }
+      return
+    }
+    state.ammo[slot]--
+    if (!state.ammo[slot] && !state.reserve[slot]) {
+      toast('Out of ammo · Switch weapons or refill at the lodge')
+      fire = false
+    }
+    sound('fire')
+    weapons.fired()
+    patrols.gunshot()
+    recoil = 0.16
+    shake = 0.09
+    const origin = new Vector3(state.x, ground(state.x, state.z) + air + eye, state.z)
+    const direction = new Vector3(
+      sin(state.yaw) * cos(state.pitch),
+      -sin(state.pitch),
+      cos(state.yaw) * cos(state.pitch),
+    )
+    const damage = gun.damage * (hasUpgrade(Upgrade.Arsenal) ? 2 : 1)
+    if (gun.velocity) {
+      const type =
+        slot === Weapon.SnowballLauncher
+          ? particleType.snow
+          : slot === Weapon.CoalCannon
+            ? particleType.coal
+            : particleType.ornament
+      particle(
+        origin.add(direction.scale(ballistics.muzzleOffset)),
+        direction.scale(gun.velocity),
+        ballistics.lifetime,
+        type,
+        damage,
+      )
+      return
+    }
+    const shotgun = slot === Weapon.ChimneyShotgun
+    const range = shotgun ? ballistics.shotgunRange : ballistics.rifleRange
+    const step = direction.scale(ballistics.rayStep)
+    for (let sample = 0; sample < range / ballistics.rayStep; sample++) {
+      origin.addInPlace(step)
+      if (intersects(origin)) {
+        sound('impact', clamp(1 - dist(origin, state) / 55, 0.12, 1))
+        burst(origin, 5)
+        break
+      }
+      if (collide(origin)) {
+        strike(origin, damage, shotgun ? ballistics.shotgunRadius : 0)
+        break
+      }
+    }
+  }
   function combat(dt: number) {
     weapons.step(dt)
     if (
       (fire || weapons.pendingShot) &&
-      s.weapon >= 0 &&
+      state.weapon >= 0 &&
       !weapons.swapping &&
       weapons.cooling <= 0 &&
       !weapons.reload &&
       !fallen
-    ) {
-      let i = s.weapon,
-        g = guns[i]
-      const buffered = weapons.pendingShot
-      weapons.pendingShot = false
-      if (!s.ammo[i]) {
-        weapons.refill()
-        // A quick-draw click survives an automatic reload. Explicitly
-        // switching, holstering or opening a menu still cancels it.
-        weapons.pendingShot = buffered && weapons.reload > 0
-        if (!s.reserve[i]) {
-          toast('Out of ammo · Mark the Armory in Inventory')
-          fire = false
-        }
-      } else {
-        s.ammo[i]--
-        if (!s.ammo[i] && !s.reserve[i]) {
-          toast('Out of ammo · Switch weapons or refill at the lodge')
-          fire = false
-        }
-        sound('fire')
-        weapons.fired()
-        patrols.gunshot()
-        recoil = 0.16
-        shake = 0.09
-        let p = new V(s.x, ground(s.x, s.z) + air + eye, s.z),
-          dir = new V(sin(s.yaw) * cos(s.pitch), -sin(s.pitch), cos(s.yaw) * cos(s.pitch)),
-          dmg = g.damage * (up(4) ? 2 : 1)
-        if (g.velocity)
-          particle(p.add(dir.scale(0.6)), dir.scale(g.velocity), 4, i === 0 ? 0 : i === 6 ? 3 : 2, dmg)
-        else {
-          const step = dir.scale(0.2)
-          for (let k = 0; k < (i === 2 ? 120 : 500); k++) {
-            p.addInPlace(step)
-            if (intersects(p)) {
-              sound('impact', clamp(1 - dist(p, s) / 55, 0.12, 1))
-              burst(p, 5)
-              break
-            }
-            if (collide(p)) {
-              strike(p, dmg, i === 2 ? 2 : 0)
-              break
-            }
-          }
-        }
-      }
-    }
-    for (let i = particles.length - 1; i >= 0; i--) {
-      let q = particles[i],
-        p = q.m.position
-      q.t -= dt
-      q.v.y -= dt * (q.damage ? 4 : 15)
-      let n = Math.ceil((q.v.length() * dt) / 0.5) || 1
-      for (let k = 0; k < n; k++) {
-        p.addInPlace(q.v.scale(dt / n))
-        if (!q.damage) continue
-        if (q.enemy && s.heat && dist(s, p) < 0.92 && abs(p.y - camera.position.y) < 1.5) {
-          hurt(q.damage)
-          q.t = 0
-          burst(p, 4)
+    )
+      fireWeapon(state.weapon)
+    for (let index = particles.length - 1; index >= 0; index--) {
+      let projectile = particles[index],
+        position = projectile.mesh.position
+      projectile.lifetime -= dt
+      projectile.velocity.y -= dt * (projectile.damage ? ballistics.gravity : ballistics.debrisGravity)
+      let substeps = Math.ceil((projectile.velocity.length() * dt) / ballistics.maxStep) || 1
+      for (let substep = 0; substep < substeps; substep++) {
+        position.addInPlace(projectile.velocity.scale(dt / substeps))
+        if (!projectile.damage) continue
+        if (
+          projectile.enemy &&
+          state.heat &&
+          dist(state, position) < 0.92 &&
+          abs(position.y - camera.position.y) < 1.5
+        ) {
+          hurt(projectile.damage)
+          projectile.lifetime = 0
+          burst(position, 4)
           break
         }
-        if (intersects(p) || (!q.enemy && collide(p))) {
-          if (!q.enemy) strike(p, q.damage, q.id === 0 ? 0.94 : q.id === 3 ? 4 : 2.7, q.id)
-          q.t = 0
+        if (intersects(position) || (!projectile.enemy && collide(position))) {
+          if (!projectile.enemy)
+            strike(
+              position,
+              projectile.damage,
+              projectile.id === particleType.snow
+                ? ballistics.snowballRadius
+                : projectile.id === particleType.coal
+                  ? ballistics.coalRadius
+                  : ballistics.explosionRadius,
+              projectile.id,
+            )
+          projectile.lifetime = 0
           break
         }
       }
-      if (q.t <= 0) {
-        q.m.dispose()
-        particles.splice(i, 1)
+      if (projectile.lifetime <= 0) {
+        projectile.mesh.dispose()
+        particles.splice(index, 1)
       }
     }
   }
 
-  function agents(dt: number) {
-    const l = level(s),
-      crouch = s.mode === 'Boots' && pressed('Crouch') && !air
-    const targetY = bodyHeight() + (crouch ? 1.02 : eye)
-    const activeCount = min(11, 5 + l + Math.floor((100 - avg(s)) / 16))
-    for (let a of people) {
-      const { kind, phase: i, m } = a
-      if (a.down > 0 && (a.down -= dt) <= 0) {
-        a.hp = 2
-        a.x = a.origin.x
-        a.z = a.origin.z
-        a.panic = 0
-      }
-      a.panic -= dt
-      const enabled =
-        a.down <= 0 &&
-        (kind !== 'Patrol' ||
-          i - 3 < activeCount ||
-          s.job?.id === 4 ||
-          (m.isEnabled() && dist(s, a) < 65)) &&
-        (kind !== 'Reveler' || i - 21 < s.cheer[2] * 0.13)
-      m.setEnabled(enabled)
+  function updatePatrolFire(officer: Agent, attack: boolean, tier: number, targetY: number, dt: number) {
+    if (!attack) {
+      const stagger = (officer.phase % patrolShot.groups) * patrolShot.stagger
+      officer.fire = max(officer.fire, patrolShot.readyDelay + stagger)
+      return
     }
+    officer.fire -= dt
+    if (officer.fire > 0) return
+    officer.fire = patrolShot.interval - tier * patrolShot.intervalPerTier + rand() * patrolShot.jitter
+    const origin = new Vector3(
+      officer.x,
+      ground(officer.x, officer.z) + patrolShot.launchHeight,
+      officer.z,
+    )
+    const range = dist(state, officer)
+    const lead = min(patrolShot.maxLead, range / patrolShot.speed) * (tier - 1) * patrolShot.leadPerTier
+    const velocity = new Vector3(
+      state.x + vx * lead - origin.x,
+      targetY - patrolShot.aimBelowEye - origin.y,
+      state.z + vz * lead - origin.z,
+    )
+      .normalize()
+      .scale(patrolShot.speed)
+    velocity.y += range * patrolShot.dropCompensation
+    particle(
+      origin,
+      velocity,
+      patrolShot.lifetime,
+      particleType.patrol,
+      patrolShot.baseDamage + tier,
+      true,
+    )
+  }
+
+  const movementContext = { state, patrols, blocked, random: rand }
+  function updateAgents(dt: number) {
+    const tier = level(state),
+      crouch = state.mode === 'Boots' && pressed('Crouch') && !air
+    const targetY = bodyHeight() + (crouch ? view.crouched : eye)
+
+    // Respawns and visibility must settle before officers scan for the player.
+    updatePopulation(people, state, tier, avg(state), dt)
     if (patrols.update(dt, targetY, crouch, speed, !transit && !air)) {
       busted()
       return
     }
-    for (const a of people) {
-      const { kind, phase: i, m } = a
-      if (!m.isEnabled()) continue
-      let v = 1.1,
-        t = a.target
-      if (kind === 'Skier' || kind === 'Sledder') {
-        a.z += dt * (10 + (i % 6))
-        if (a.z > -40) a.z = -280
-        a.x = run(i % 3, a.z) + 3 * sin(a.z * 0.09 + i)
-        m.rotation.y = 0.38 * cos(a.z * 0.09 + i)
-      } else {
-        const order = kind === 'Patrol' && patrols.order(a, vx, vz)
-        if (order) {
-          t = order.target
-          v = order.speed
-          if (!order.attack) a.fire = max(a.fire, 0.55 + (a.phase % 5) * 0.18)
-          if (order.attack && (a.fire -= dt) <= 0) {
-            a.fire = 2.6 - l * 0.28 + rand() * 0.65
-            const p = new V(a.x, ground(a.x, a.z) + 1.42, a.z)
-            const range = dist(s, a)
-            const lead = min(0.65, range / 22) * (l - 1) * 0.2
-            const vel = new V(s.x + vx * lead - p.x, targetY - 0.38 - p.y, s.z + vz * lead - p.z)
-              .normalize()
-              .scale(22)
-            vel.y += range * 0.091
-            particle(p, vel, 2.5, 4, 4 + l, true)
-          }
-        } else if (a.panic > 0) {
-          t = { x: 2 * a.x - s.x, z: 2 * a.z - s.z }
-          v = 5
-        } else if (kind === 'Courier') {
-          v = 2.3
-          t = { x: a.origin.x, z: a.origin.z + sin(s.elapsed * 0.28 + i) * 14 }
-        } else if (kind === 'Shopkeeper') {
-          v = 0
-        } else if (dist(a, t) < 1 || Math.floor(((s.elapsed + dt + i) % 16) / dt) === 0) {
-          let dest =
-            kind === 'Shopper'
-              ? s.hour < 17
-                ? pt('mall')
-                : pt('market')
-              : kind === 'Reveler'
-                ? pt('tree')
-                : a.origin
-          t = a.target = { x: dest.x + rand() * 25 - 12, z: dest.z + rand() * 22 - 11 }
-        }
-        let ang = toward(a, t)
-        if (dist(a, t) < 0.37) v = 0
-        if (v > 0 && order) patrols.walk(a, ang, v * dt)
-        else if (v > 0) {
-          const height = ground(a.x, a.z)
-          for (let off of [0, 1, -1, 1.7, -1.7]) {
-            let x = a.x + sin(ang + off) * v * dt,
-              z = a.z + cos(ang + off) * v * dt
-            if (!blocked(x, z, 0.3, height)) {
-              a.x = x
-              a.z = z
-              break
-            }
-          }
-        }
-        m.rotation.y = order && patrols.watching.has(a) ? toward(a, s) : ang
-        if (a.arms) {
-          const swing = v ? 0.44 * sin(s.elapsed * min(14, 4 + v) + i) : 0
-          const lift = order && order.reaching
-          const throwing = order && order.attack
-          const blend = 1 - Math.exp(-14 * dt)
-          const left = lift ? -1.94 : throwing ? -0.96 : swing
-          const right = lift ? -1.94 : throwing ? -1.42 - clamp((0.46 - a.fire) * 3) : -swing
-          a.arms[0].rotation.x += (left - a.arms[0].rotation.x) * blend
-          a.arms[1].rotation.x += (right - a.arms[1].rotation.x) * blend
-        }
-      }
-      m.position.set(a.x, ground(a.x, a.z) + (v ? abs(sin(s.elapsed * v * 4 + i)) * 0.061 : 0), a.z)
-      m.rotation.z = kind === 'Reveler' ? sin(i + s.elapsed * 4) * 0.11 : 0
+    for (const agent of people) {
+      if (!agent.mesh.isEnabled()) continue
+      const order = agent.kind === 'Patrol' ? patrols.order(agent, vx, vz) : undefined
+      if (order) updatePatrolFire(agent, order.attack, tier, targetY, dt)
+      moveAgent(agent, order, movementContext, dt)
     }
   }
-  function refresh() {
-    let str = [...s.cheer, s.found.join(), ...s.up, s.history.length, s.stored].join('|')
-    if (signature === str) return
-    signature = str
-    for (let t of things)
-      t.m?.setEnabled(
-        !has(t.id) &&
-          (t.kind !== 'gift' ||
-            s.cheer[district(t.x, t.z)] > 15 ||
-            +t.id.slice(4) < 5 ||
-            [9, 22, 24].includes(+t.id.slice(4))),
-      )
-    world.decor.forEach((a, i) =>
-      a.forEach((m, j) => {
-        let ok = s.cheer[i] > j * 25
-        m.setEnabled(ok)
-        world.bulbs[i][j].setEnabled(ok)
-      }),
-    )
-    world.topper.setEnabled(!has('star'))
-    world.coal.setEnabled(has('star'))
-    world.starGlow.setEnabled(!has('star'))
-    world.gate.setEnabled(!up(7))
-    world.trophies.forEach((m, i) => m.setEnabled(s.history.includes(i)))
-    world.vault.forEach((m, i) => m.setEnabled(i < s.stored))
-    world.annex.setEnabled(up(5))
-    world.vaultDoor.setEnabled(!up(5))
+  function eyeHeight() {
+    if (transit) return view.lift
+    if (car()) return view.driving
+    if (state.mode === 'Sled') return view.sled
+    return pressed('Crouch') ? view.crouched : view.standing
   }
-  function visuals(dt: number) {
-    let o = s.settings,
-      quiet = o.reduced,
-      time = s.elapsed,
-      run = abs(sin(time * 9)) * clamp(speed * 0.2)
-    const height = transit
-      ? 6
-      : car()
-        ? 1.25
-        : s.mode === 'Sled'
-          ? 0.73
-          : pressed('Crouch')
-            ? 1.02
-            : 1.72
-    eye += (height - eye) * (1 - Math.exp(-12 * dt))
-    viewSpeed += (speed - viewSpeed) * (1 - Math.exp(-7 * dt))
-    const bob = !quiet && o.bob && s.mode === 'Boots' && !air ? run * 0.057 : 0
-    const bankAngle = fallen ? 0.2 : bank * (ski(s) ? 0.056 : car() ? 0.047 : 0)
-    roll = quiet || !o.roll ? 0 : roll + (bankAngle - roll) * (1 - Math.exp(-8 * dt))
-    if (abs(roll) < 0.0001) roll = 0
+
+  function updateCamera(dt: number) {
+    const settings = state.settings
+    const quiet = settings.reduced
+    const gait = abs(sin(state.elapsed * view.bobRate)) * clamp(speed * view.bobPerSpeed)
+    const height = eyeHeight()
+    eye += (height - eye) * (1 - Math.exp(-view.heightResponse * dt))
+    viewSpeed += (speed - viewSpeed) * (1 - Math.exp(-view.speedResponse * dt))
+    const bob = !quiet && settings.bob && state.mode === 'Boots' && !air ? gait * view.bobAmplitude : 0
+    const bankAngle = fallen
+      ? view.fallenBank
+      : bank * (ski(state) ? view.skiBank : car() ? view.driveBank : 0)
+    roll =
+      quiet || !settings.roll ? 0 : roll + (bankAngle - roll) * (1 - Math.exp(-view.rollResponse * dt))
+    if (abs(roll) < view.rollEpsilon) roll = 0
     // Show the fraction of motion between physics ticks, without delaying
     // mouse look or blending a recall across the mountain.
     const blend =
-      (ski(s) || car()) && hypot(previousX - s.x, previousZ - s.z) < 1 ? clamp(1 - remainder * 120) : 0
+      (ski(state) || car()) && hypot(previousX - state.x, previousZ - state.z) < view.interpolationLimit
+        ? clamp(1 - remainder * physicsHz)
+        : 0
     const feet = bodyHeight()
     camera.position.set(
-      s.x + (previousX - s.x) * blend,
+      state.x + (previousX - state.x) * blend,
       feet + (previousY - feet) * blend + eye + bob,
-      s.z + (previousZ - s.z) * blend,
+      state.z + (previousZ - state.z) * blend,
     )
     camera.rotation.set(
       clamp(
-        s.pitch + (!quiet && o.shake ? (rand() - 0.5) * shake * 0.18 - recoil * 0.18 : 0),
-        -1.41,
-        1.41,
+        state.pitch +
+          (!quiet && settings.shake ? (rand() - 0.5) * shake * view.shake - recoil * view.recoil : 0),
+        -view.maxPitch,
+        view.maxPitch,
       ),
-      s.yaw,
+      state.yaw,
       roll,
     )
-    const zoom = aim && s.weapon >= 0 && !weapons.swapping && !weapons.reload
-    zoomMix += ((zoom ? 1 : 0) - zoomMix) * (quiet ? 1 : 1 - Math.exp(-23 * dt))
+    const zoom = aim && state.weapon >= 0 && !weapons.swapping && !weapons.reload
+    zoomMix += ((zoom ? 1 : 0) - zoomMix) * (quiet ? 1 : 1 - Math.exp(-view.zoomResponse * dt))
     camera.fov =
-      ((o.fov - zoomMix * 19 + (!quiet && o.speedFov ? min(10, viewSpeed * 0.39) : 0)) * PI) / 180
-    const { shown, reload } = weapons
-    const drop = quiet ? 0 : weapons.dip ** 2 * (3 - 2 * weapons.dip)
-    const key = [s.mode, shown, s.bag > 0 || s.job?.id === 7, up(8), s.comet].join()
-    if (model !== key) {
-      hands?.dispose()
-      gear?.dispose()
-      gear = ski(s) ? snowGear(s.mode, s.comet) : undefined
-      if (gear) gear.parent = camera
-      model = key
-      hands = viewModel(s.mode, shown, s.bag > 0 || s.job?.id === 7, up(8))
-      if (!car()) hands.parent = camera
-    }
-    const scale = Math.tan(camera.fov * 0.5) / 0.8
-    if (gear) {
-      // The skis point along the run even while the player looks over a shoulder.
-      gear.rotation.y = wrap(heading - s.yaw)
-      gear.rotation.x = clamp(0.22 - s.pitch, -1.2, 1.4)
-      gear.rotation.z = -roll
-      gear.scaling.set(scale, scale, 1)
-    }
-    hands.scaling.set(scale, scale, 1)
-    hands.position.set(
-      (-zoomMix * 0.14 + drop * 0.095) * scale,
-      (shown >= 0
-        ? -0.046 - zoomMix * (shown === 0 ? 0.04 : -0.01)
-        : s.bag || s.job?.id === 7
-          ? -0.035
-          : 0) -
-        bob * 0.36 -
-        Math.sin(max(0, reload) * 2.55) * 0.207 +
-        reach * 0.16 -
-        drop * 0.62 * scale,
-      (shown >= 0 ? 0.12 : 0) + reach * 0.3 - recoil * 0.28,
-    )
-    hands.rotation.x = -recoil * 0.86 + drop * 0.61
-    hands.rotation.z = Math.sin(reload * 2.55) * 0.32 - drop * 0.42
-    if (car()) {
-      // Anchor the machine in world space. Looking down and over a shoulder
-      // must not pivot the seat or handlebars with the camera.
-      hands.position.copyFrom(camera.position)
-      hands.rotation.y = car().yaw
-      hands.rotation.x = 0.12 + (quiet ? 0 : motor.pitch * 0.48)
-      hands.rotation.z = quiet ? 0 : -motor.lean
-      if (!quiet) hands.position.y -= clamp(motor.travel, -0.15, 0.11) * 0.12
-    }
-    cars.forEach((m, i) => {
-      let c = s.cars[i]
-      m.setEnabled(s.ride !== i)
-      m.position.set(c.x, ground(c.x, c.z), c.z)
-      m.rotation.y = c.yaw
-      let cargo = loads[i]
-      cargo.setEnabled(s.ride !== i && c.load > 0)
-      cargo.position.set(c.x - sin(c.yaw), m.position.y + 1, c.z - cos(c.yaw))
-    })
-    world.chairs.forEach((m, i) => {
-      let t = (time * 5 + i * 42) % 548,
-        z = -38 - (t < 274 ? t : 548 - t)
-      m.position.set(t < 274 ? -16 : -20, ground(-18, z) + 8, z)
-    })
-    let go = goals()[0]
-    gates.forEach((m, i) => {
-      m.setEnabled(!!go && ['gate', 'ice'].includes(go.id) && i === +(s.job?.id === 12))
-      if (go) {
-        m.position.set(go.x, ground(go.x, go.z), go.z)
-        m.rotation.y = go.id === 'ice' ? toward(s, go) : 0
+      ((settings.fov -
+        zoomMix * view.zoomDegrees +
+        (!quiet && settings.speedFov
+          ? min(view.maxSpeedDegrees, viewSpeed * view.degreesPerSpeed)
+          : 0)) *
+        PI) /
+      180
+
+    return bob
+  }
+  function visuals(dt: number) {
+    const bob = updateCamera(dt)
+    models.updateViewModel({ bob, heading, roll, zoomMix, reach, recoil, motor, sliding: ski(state) })
+    models.updateWorldModels(goals()[0])
+  }
+
+  function updateObjectives(dt: number) {
+    const job = state.job
+    if (job?.time && (job.time -= dt) <= 0) fail('Out of time')
+    if (trackingArmory && dist(state, pt('locker')) < facilityRange && !car()) trackingArmory = false
+    if (state.waypoint && dist(state, state.waypoint) < arrival.waypoint) state.waypoint = null
+    if (!job) return
+    for (const goal of goals()) {
+      if (!goal.auto) continue
+      const gate = goal.id === 'gate'
+      if (dist(state, goal) >= (gate ? arrival.gate : arrival.vehicle)) continue
+      if (gate) {
+        const eligible = job.id === Mission.SlalomSpecial ? state.mode === 'Skis' : ski(state)
+        if (!eligible) continue
+      } else if (!car()) continue
+
+      if (goal.id.startsWith('gift')) {
+        if (job.id === Mission.ChristmasEve) state.bag++
+        else {
+          const vehicle = car()
+          if (vehicle.load >= cargoLimit()) {
+            toast('Snowmobile full · G to transfer')
+            continue
+          }
+          vehicle.load++
+        }
+        found(things.find((candidate) => candidate.id === goal.id)!)
+        panic()
       }
-    })
-    refresh()
+      if (goal.id === 'auto') {
+        if (car().load < arrival.parcels) {
+          toast('Deliver all three parcels in one snowmobile')
+          continue
+        }
+        car().load -= arrival.parcels
+      }
+      progress(goal.id)
+      break
+    }
   }
   function step(dt: number) {
-    let before = s.elapsed
-    s.elapsed += dt
-    s.hour = (s.hour + dt * 0.014) % 24
-    if (Math.floor(before / 110) !== Math.floor(s.elapsed / 110) && s.job?.id !== 9) {
-      s.weather = Math.floor(rand() * 5)
-      toast(weatherNames[s.weather] + ' over Frostfall')
+    const before = state.elapsed
+    const crossedInterval = (seconds: number) =>
+      Math.floor(before / seconds) !== Math.floor(state.elapsed / seconds)
+    state.elapsed += dt
+    state.hour = (state.hour + dt * timing.gameHoursPerSecond) % 24
+    if (crossedInterval(timing.weatherSeconds) && state.job?.id !== Mission.Whiteout) {
+      state.weather = Math.floor(rand() * weatherNames.length)
+      toast(weatherNames[state.weather] + ' over Frostfall')
     }
-    if (Math.floor(before / 67) !== Math.floor(s.elapsed / 67)) {
-      event = 27
-      toast('Lost bolt · Talk to a local within 27 seconds')
+    if (crossedInterval(timing.boltInterval)) {
+      boltEventRemaining = timing.boltWindow
+      toast('Lost bolt · Talk to a local within ' + timing.boltWindow + ' seconds')
     }
-    event -= dt
-    regen -= dt
-    if (regen < 0) s.hp = min(100, s.hp + dt * 2.5)
+    boltEventRemaining -= dt
+    regenDelay -= dt
+    if (regenDelay < 0) state.hp = min(health.max, state.hp + dt * health.regenPerSecond)
     shake = max(0, shake - dt)
     hit = max(0, hit - dt)
     fatalHit = max(0, fatalHit - dt)
     flash = max(0, flash - dt)
     reach = max(0, reach - dt)
     recoil = max(0, recoil - dt)
-    if (keys.has('ArrowLeft')) s.yaw -= dt * 2
-    if (keys.has('ArrowRight')) s.yaw += dt * 2
-    if (keys.has('ArrowUp')) s.pitch = clamp(s.pitch - dt, -1.38, 1.38)
-    if (keys.has('ArrowDown')) s.pitch = clamp(s.pitch + dt, -1.38, 1.38)
+    if (keys.has('ArrowLeft')) state.yaw -= dt * 2
+    if (keys.has('ArrowRight')) state.yaw += dt * 2
+    if (keys.has('ArrowUp')) state.pitch = clamp(state.pitch - dt, -1.38, 1.38)
+    if (keys.has('ArrowDown')) state.pitch = clamp(state.pitch + dt, -1.38, 1.38)
     move(dt)
     jax.step(dt, vx, vz)
-    agents(dt)
+    updateAgents(dt)
     combat(dt)
-    let j = s.job
-    if (j?.time && (j.time -= dt) <= 0) fail('Out of time')
-    if (trackingArmory && dist(s, pt('locker')) < 3.6 && !car()) trackingArmory = false
-    if (s.waypoint && dist(s, s.waypoint) < 4) s.waypoint = null
-    for (let t of goals())
-      if (t.auto && j && dist(s, t) < (t.id === 'gate' ? 6 : 5)) {
-        if (t.id === 'gate' ? (j.id === 12 ? s.mode === 'Skis' : ski(s)) : !!car()) {
-          if (t.id.startsWith('gift')) {
-            if (j.id === 11) s.bag++
-            else {
-              let c = car()
-              if (c.load >= cargoLimit()) {
-                toast('Snowmobile full · G to transfer')
-                continue
-              }
-              c.load++
-            }
-            found(things.find((q) => q.id === t.id)!)
-            panic()
-          }
-          if (t.id === 'auto') {
-            if (car().load < 3) {
-              toast('Deliver all three parcels in one snowmobile')
-              continue
-            }
-            car().load -= 3
-          }
-          progress(t.id)
-          break
-        }
-      }
-    if (Math.floor(before / 9) !== Math.floor(s.elapsed / 9)) save()
+    updateObjectives(dt)
+    if (crossedInterval(timing.autosaveSeconds)) save()
   }
-  if (s.mode === 'Lift') spawn(homePos())
+  if (state.mode === 'Lift') spawn(homePos())
   return {
-    s,
+    state,
     world,
     patrols,
     jax,
@@ -1450,25 +1507,24 @@ export function createGame(
     trackArmory,
     restore,
     recall,
-    up,
+    hasUpgrade,
     capacity,
     cargoLimit,
     storeMax,
     car,
     frame(dt: number) {
-      const quantum = 1 / 120
-      remainder += min(0.1, dt)
-      while (remainder >= quantum - 1e-10) {
-        previousX = s.x
-        previousZ = s.z
+      remainder += min(maxFrameSeconds, dt)
+      while (remainder >= tickSeconds - tickTolerance) {
+        previousX = state.x
+        previousZ = state.z
         previousY = bodyHeight()
-        step(quantum)
-        remainder -= quantum
+        step(tickSeconds)
+        remainder -= tickSeconds
       }
       jax.draw()
       visuals(dt)
       prompt = transit ? 'Hop off' : near()?.label || ''
-      render.draw(s)
+      render.draw(state)
     },
     get status() {
       return {
@@ -1500,35 +1556,42 @@ export function createGame(
       }
     },
     mouse(x: number, y: number) {
-      s.yaw += x * 0.0024 * s.settings.sensitivity * (aim ? 0.62 : 1)
-      s.pitch = clamp(s.pitch + y * 0.0024 * s.settings.sensitivity * (aim ? 0.62 : 1), -1.39, 1.39)
+      const radians = (pixels: number) =>
+        pixels * mouseLook.radiansPerPixel * state.settings.sensitivity * (aim ? mouseLook.aimScale : 1)
+      state.yaw += radians(x)
+      state.pitch = clamp(state.pitch + radians(y), -mouseLook.maxPitch, mouseLook.maxPitch)
     },
-    button(b: number, on: boolean) {
-      if (b === 1 && on && car()) {
-        s.yaw = car().yaw
-        s.pitch = 0.18
+    button(button: number, down: boolean) {
+      if (button === 1 && down && car()) {
+        state.yaw = car().yaw
+        state.pitch = 0.18
         return
       }
       if (car() || transit) return
-      if (s.weapon < 0 && (b === 0 || b === 2)) {
-        if (on) toast('Holstered · Use 1–7 or the wheel to draw a weapon')
+      if (state.weapon < 0 && (button === 0 || button === 2)) {
+        if (down) toast('Holstered · Use 1–7 or the wheel to draw a weapon')
         return
       }
-      if (b === 0) {
-        fire = on
+      if (button === 0) {
+        fire = down
         // Preserve a tap even if mouseup arrives before the next frame,
         // including during a deliberate weapon change.
-        if (on && (weapons.swapping || weapons.cooling <= 0.12) && !weapons.reload && fallen <= 0)
+        if (
+          down &&
+          (weapons.swapping || weapons.cooling <= ballistics.bufferSeconds) &&
+          !weapons.reload &&
+          fallen <= 0
+        )
           weapons.pendingShot = true
       }
-      if (b === 1 && on && ski(s)) {
-        s.yaw = heading
-        s.pitch = 0.22
+      if (button === 1 && down && ski(state)) {
+        state.yaw = heading
+        state.pitch = 0.22
       }
-      if (b === 2) aim = on
+      if (button === 2) aim = down
     },
-    wheel(d: number, time = performance.now()) {
-      weapons.wheel(d, time)
+    wheel(delta: number, time = performance.now()) {
+      weapons.wheel(delta, time)
     },
   }
 }

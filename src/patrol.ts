@@ -1,288 +1,437 @@
 import { type Save, type Point, clamp, cos, sin, dist, toward, ground, min, max, abs } from './valley'
-import type { Agent, Body } from './world'
+import type { Agent, Wall } from './world'
 
-export const tiers = ['Clear', 'Alert', 'Pursuit', 'Manhunt', 'Backup', 'Emergency']
-const range = [0, 40, 43, 48, 54, 61]
-const response = [0, 45, 65, 86, 126, 165]
-const pace = [0, 3.6, 5.8, 7.7, 9.5, 11.4]
-// The first fatality starts an armed pursuit. Each subsequent tier requires
-// more serious incidents. Scores only carry within the current wanted tier.
-const severityNeeded = [0, 1, 5, 8, 12]
-const searchRadius = (age: number) => min(22, 4 + age * 1.6)
+// Indexed by the number of canes in the save. Distances in metres, speed in m/s.
+// A single row defines the response and escalation threshold at each level.
+const levels = [
+  { name: 'Clear', sight: 0, response: 0, speed: 0, units: 0, threshold: 0 },
+  { name: 'Alert', sight: 40, response: 45, speed: 3.6, units: 0, threshold: 1 },
+  { name: 'Pursuit', sight: 43, response: 65, speed: 5.8, units: 1, threshold: 5 },
+  { name: 'Manhunt', sight: 48, response: 86, speed: 7.7, units: 2, threshold: 8 },
+  { name: 'Backup', sight: 54, response: 126, speed: 9.5, units: 4, threshold: 12 },
+  { name: 'Emergency', sight: 61, response: 165, speed: 11.4, units: 6, threshold: Infinity },
+]
+export const tiers = levels.map((level) => level.name)
+export const maxHeat = levels.length - 1
+export const manhuntTier = 3
+const alertTier = 1,
+  armedTier = 2,
+  backupTier = 4
+const severityPoints = { officer: 5, witnessed: 3, reported: 2 }
+const vision = {
+  parallelRayEpsilon: 1e-9,
+  eyeHeight: 1.48,
+  sampleMeters: 2,
+  scanSeconds: 1 / 15,
+  weather: [1, 1, 0.86, 0.73, 0.58],
+  crouch: 0.59,
+  vehicle: 1.18,
+  trackingMinimum: 0.9,
+  minRange: 8,
+  peripheralRange: 6,
+  acquireCosine: 0.26,
+  trackCosine: -0.12,
+}
+const arrest = { reach: 1.95, handHeight: 0.92, maxSpeed: 2.8, duration: 1.8 }
+const searchRules = {
+  graceSeconds: 3,
+  secondsPerCane: 3.5,
+  hidingRate: 1.65,
+  clearNoticeSeconds: 2.1,
+  initialRadius: 4,
+  maxRadius: 22,
+  expansionRate: 1.6,
+  approachMargin: 5,
+  sectorAngle: 2.4,
+  rotationRate: 0.58,
+  innerFraction: 0.38,
+  ringSpacing: 0.28,
+  rings: 3,
+  maxSpeed: 5.5,
+}
+const backup = {
+  firstDelay: 1.75,
+  normalDelay: 3.2,
+  urgentDelay: 1.6,
+  nearbyRadius: 62,
+  offscreenCosine: -0.15,
+  minSceneDistance: 94,
+  minPlayerDistance: 95,
+  unseenDistance: 165,
+  attempts: 14,
+  angleStep: 2.4,
+  obstacleClearance: 1,
+  spawnRadius: 42,
+  playerClearance: 34,
+  unitClearance: 9,
+  fireDelay: 1.4,
+}
+const pursuit = {
+  officerRadius: 0.3,
+  headOnTolerance: 0.16,
+  stopDistance: 1.25,
+  fireRange: 30,
+  directRouteInterval: 3,
+  flankDistance: 11,
+  maxFlank: 6,
+  flankRatio: 0.22,
+  leadSeconds: 0.69,
+  emergencyLeadSeconds: 1.05,
+}
+const searchRadius = (age: number) =>
+  min(searchRules.maxRadius, searchRules.initialRadius + age * searchRules.expansionRate)
+
 function begin(x: number, z: number, peak: number, reason: string) {
   return { x, z, peak, time: 0, reason, severity: 0 }
 }
-type Blocked = (x: number, z: number, r: number, height: number) => boolean
+type Blocked = (x: number, z: number, radius: number, height: number) => boolean
 
-// Clip the sight segment against both faces of each box. Testing only the
-// point closest to the box centre misses long walls and door frames.
-export function clearSight(a: Point, b: Point, targetY: number, walls: Body[], startHeight = 1.48) {
-  const dx = b.x - a.x,
-    dz = b.z - a.z,
-    start = ground(a.x, a.z) + startHeight
-  const dy = targetY - start
-  const steps = Math.ceil(dist(a, b) / 2)
-  for (let i = 1; i < steps; i++) {
-    const q = i / steps
-    if (ground(a.x + dx * q, a.z + dz * q) > start + dy * q) return false
+// Clip the segment against both faces of each wall. Testing only the closest
+// point to the centre misses long walls and door frames.
+export function clearSight(
+  origin: Point,
+  target: Point,
+  targetY: number,
+  walls: Wall[],
+  startHeight = vision.eyeHeight,
+) {
+  const dx = target.x - origin.x,
+    dz = target.z - origin.z
+  const startY = ground(origin.x, origin.z) + startHeight
+  const dy = targetY - startY
+  const steps = Math.ceil(dist(origin, target) / vision.sampleMeters)
+  for (let sample = 1; sample < steps; sample++) {
+    const fraction = sample / steps
+    if (ground(origin.x + dx * fraction, origin.z + dz * fraction) > startY + dy * fraction) return false
   }
-  for (const w of walls) {
-    if (w.h <= min(start, targetY) || abs(w.x - a.x) > abs(dx) + w.w || abs(w.z - a.z) > abs(dz) + w.d)
+  // Keep axis-parallel rays finite in the slab intersection below.
+  const divisorX = dx || vision.parallelRayEpsilon,
+    divisorZ = dz || vision.parallelRayEpsilon
+  for (const wall of walls) {
+    const offsetX = wall.x - origin.x,
+      offsetZ = wall.z - origin.z
+    if (
+      wall.topY <= min(startY, targetY) ||
+      abs(offsetX) > abs(dx) + wall.halfWidth ||
+      abs(offsetZ) > abs(dz) + wall.halfDepth
+    )
       continue
-    const x = (w.x - a.x) / (dx || 1e-9),
-      z = (w.z - a.z) / (dz || 1e-9)
-    const rx = w.w / abs(dx || 1e-9),
-      rz = w.d / abs(dz || 1e-9)
-    const enter = max(0, x - rx, z - rz),
-      exit = min(1, x + rx, z + rz)
-    if (enter <= exit && start + dy * (dy < 0 ? exit : enter) < w.h) return false
+    const centerX = offsetX / divisorX,
+      centerZ = offsetZ / divisorZ
+    const radiusX = wall.halfWidth / abs(divisorX),
+      radiusZ = wall.halfDepth / abs(divisorZ)
+    const enter = max(0, centerX - radiusX, centerZ - radiusZ),
+      exit = min(1, centerX + radiusX, centerZ + radiusZ)
+    if (enter <= exit && startY + dy * (dy < 0 ? exit : enter) < wall.topY) return false
   }
   return true
 }
 
 export class Patrol {
-  readonly watching = new Set<Agent>()
-  private arrestTime = 0
+  private readonly observers = new Set<Agent>()
+
+  private arrestProgress = 0
   private arresting?: Agent
-  private nextScan = 0
-  private backup = 0
-  private cleared = 0
-  private rate = 1
-  private officers: Agent[]
+  private scanIn = 0
+  private dispatchIn = 0
+  private clearNotice = 0
+  private decayRate = 1
+  private readonly officers: Agent[]
+  private readonly detours = new WeakMap<Agent, number>()
+
   constructor(
-    private s: Save,
+    private readonly state: Save,
     people: Agent[],
-    private walls: Body[],
-    private blocked: Blocked,
+    private readonly walls: Wall[],
+    private readonly blocked: Blocked,
   ) {
-    this.officers = people.filter((a) => a.kind === 'Patrol')
+    this.officers = people.filter((person) => person.kind === 'Patrol')
   }
+
+  get watching(): ReadonlySet<Agent> {
+    return this.observers
+  }
+
+  removeObserver(officer: Agent) {
+    this.observers.delete(officer)
+  }
+
   gunshot() {
-    // Alert a nearby patrol once. Sustained fire alone can't build levels.
-    if (!this.s.heat) this.report('Shots fired', 0)
+    if (!this.state.heat) this.report('Shots fired', 0)
   }
   assault(killed: boolean, vehicle: boolean, officer: boolean) {
-    const reason = vehicle
-      ? killed
-        ? 'Vehicular manslaughter'
-        : 'Snowmobile impact'
-      : officer
-        ? killed
-          ? 'Officer killed'
-          : 'Officer assaulted'
-        : killed
-          ? 'Civilian killed'
-          : 'Assault'
-    // An officer casualty weighs more than one civilian casualty.
-    // A witnessed incident carries more weight than a distant report.
-    this.report(reason, killed ? (officer ? 5 : this.watching.size ? 3 : 2) : 0)
+    let reason: string
+    if (vehicle) reason = killed ? 'Vehicular manslaughter' : 'Snowmobile impact'
+    else if (officer) reason = killed ? 'Officer killed' : 'Officer assaulted'
+    else reason = killed ? 'Civilian killed' : 'Assault'
+    const points = officer
+      ? severityPoints.officer
+      : this.observers.size
+        ? severityPoints.witnessed
+        : severityPoints.reported
+    this.report(reason, killed ? points : 0)
   }
+
   private report(reason: string, points: number) {
-    const s = this.s
-    if (!s.heat) this.backup = 1.75
-    let tier = max(1, Math.ceil(s.heat))
-    let severity = (s.search?.severity ?? 0) + points
-    if (tier < 5 && severity >= severityNeeded[tier]) {
+    const state = this.state
+    if (!state.heat) this.dispatchIn = backup.firstDelay
+    let tier = max(alertTier, Math.ceil(state.heat))
+    let severity = (state.search?.severity ?? 0) + points
+    if (tier < maxHeat && severity >= levels[tier].threshold) {
       tier++
       severity = 0
     }
-    s.heat = tier
-    s.search = { ...begin(s.x, s.z, tier, reason), severity: tier === 5 ? 0 : severity }
-    if (s.job && tier >= 3) s.job.pristine = false
-    this.cleared = 0
-    this.nextScan = 0
+    state.heat = tier
+    state.search = {
+      ...begin(state.x, state.z, tier, reason),
+      severity: tier === maxHeat ? 0 : severity,
+    }
+    if (state.job && tier >= manhuntTier) state.job.pristine = false
+    this.clearNotice = 0
+    this.scanIn = 0
   }
+
   clear() {
-    this.s.heat = 0
-    this.s.search = null
-    this.watching.clear()
+    this.state.heat = 0
+    this.state.search = null
+    this.observers.clear()
     this.arresting = undefined
-    this.arrestTime = 0
-    this.nextScan = this.backup = 0
-    this.cleared = 0
+    this.arrestProgress = 0
+    this.scanIn = this.dispatchIn = 0
+    this.clearNotice = 0
   }
+
   get status() {
-    const { heat, search } = this.s,
-      tier = Math.ceil(heat)
-    const spotted = !!tier && this.watching.size > 0
-    const arrest = spotted ? this.arrestTime : 0
+    const { heat, search } = this.state
+    const tier = Math.ceil(heat)
+    const spotted = !!tier && this.observers.size > 0
     const peak = search?.peak ?? heat
-    const duration = 3 + peak * 3.5
+    const duration = searchRules.graceSeconds + peak * searchRules.secondsPerCane
     const elapsed = search?.time ?? 0
     return {
       tier,
       spotted,
-      arrest,
+      arrest: spotted ? this.arrestProgress : 0,
       reason: search?.reason ?? '',
-      cleared: this.cleared > 0,
+      cleared: this.clearNotice > 0,
       radius: searchRadius(elapsed),
-      remaining: max(0, Math.ceil((duration - elapsed) / this.rate)),
+      remaining: max(0, Math.ceil((duration - elapsed) / this.decayRate)),
       progress: clamp(elapsed / duration),
-      hiding: this.rate > 1,
+      hiding: this.decayRate > 1,
     }
   }
-  private sees(a: Agent, tier: number, y: number, crouch: boolean) {
-    const s = this.s,
-      d = dist(s, a)
+
+  private sees(officer: Agent, tier: number, targetY: number, crouch: boolean) {
+    const player = this.state
+    const distance = dist(player, officer)
     const visibility =
-      [1, 1, 0.86, 0.73, 0.58][s.weather] * (crouch ? 0.59 : s.mode === 'Drive' ? 1.18 : 1)
-    if (d > max(8, range[tier] * (this.watching.has(a) ? max(0.9, visibility) : visibility)))
-      return false
-    const facing = cos(toward(a, s) - a.m.rotation.y)
-    if (d > 6 && facing < (this.watching.has(a) ? -0.12 : 0.26)) return false
-    return clearSight(a, s, y, this.walls)
-  }
-  // A distant unit arrives outside the view, near the reported incident.
-  // Don't silently place a unit at the player's new hiding place.
-  private dispatch(tier: number, scene: Point) {
-    const s = this.s
+      vision.weather[player.weather] *
+      (crouch ? vision.crouch : player.mode === 'Drive' ? vision.vehicle : 1)
+    const tracking = this.observers.has(officer)
+    const range = levels[tier].sight * (tracking ? max(vision.trackingMinimum, visibility) : visibility)
+    if (distance > max(vision.minRange, range)) return false
+    const facing = cos(toward(officer, player) - officer.mesh.rotation.y)
     if (
-      this.officers.filter((a) => a.m.isEnabled() && dist(a, scene) < 62).length >=
-      [0, 0, 1, 2, 4, 6][tier]
+      distance > vision.peripheralRange &&
+      facing < (tracking ? vision.trackCosine : vision.acquireCosine)
     )
-      return
-    const offscreen = (p: Point) => cos(toward(s, p) - s.yaw) < -0.15
-    const a = this.officers.find(
-      (a) =>
-        a.m.isEnabled() && dist(a, scene) > 94 && dist(s, a) > 95 && (offscreen(a) || dist(s, a) > 165),
+      return false
+    return clearSight(officer, player, targetY, this.walls)
+  }
+
+  // Move a distant unit near the reported incident, never to the player's hiding place.
+  private dispatch(tier: number, scene: Point) {
+    const player = this.state
+    const nearby = this.officers.filter(
+      (unit) => unit.mesh.isEnabled() && dist(unit, scene) < backup.nearbyRadius,
     )
-    if (!a) return
-    for (let i = 0; i < 14; i++) {
-      const angle = a.phase * 2.4 + i * 2.4
-      const x = scene.x + sin(angle) * 42,
-        z = scene.z + cos(angle) * 42
-      const p = { x, z }
+    if (nearby.length >= levels[tier].units) return
+    const offscreen = (point: Point) => cos(toward(player, point) - player.yaw) < backup.offscreenCosine
+    const officer = this.officers.find(
+      (unit) =>
+        unit.mesh.isEnabled() &&
+        dist(unit, scene) > backup.minSceneDistance &&
+        dist(player, unit) > backup.minPlayerDistance &&
+        (offscreen(unit) || dist(player, unit) > backup.unseenDistance),
+    )
+    if (!officer) return
+    for (let attempt = 0; attempt < backup.attempts; attempt++) {
+      const angle = officer.phase * backup.angleStep + attempt * backup.angleStep
+      const x = scene.x + sin(angle) * backup.spawnRadius,
+        z = scene.z + cos(angle) * backup.spawnRadius
+      const candidate = { x, z }
       if (
-        !offscreen(p) ||
-        dist(s, p) < 34 ||
-        this.blocked(x, z, 1, ground(x, z)) ||
-        this.officers.some((b) => dist(b, p) < 9)
+        !offscreen(candidate) ||
+        dist(player, candidate) < backup.playerClearance ||
+        this.blocked(x, z, backup.obstacleClearance, ground(x, z)) ||
+        this.officers.some((unit) => dist(unit, candidate) < backup.unitClearance)
       )
         continue
-      a.x = x
-      a.z = z
-      a.fire = 1.4
-      a.m.rotation.y = toward(a, scene)
+      officer.x = x
+      officer.z = z
+      officer.fire = backup.fireDelay
+      officer.mesh.rotation.y = toward(officer, scene)
       return
     }
   }
-  update(dt: number, y: number, crouch: boolean, speed: number, grounded: boolean) {
-    const s = this.s
-    this.cleared = max(0, this.cleared - dt)
-    if (!s.heat) {
-      if (s.search || this.watching.size) this.clear()
+
+  private scan(dt: number, tier: number, targetY: number, crouch: boolean) {
+    this.scanIn -= dt
+    if (this.scanIn > 0) return
+    this.scanIn = vision.scanSeconds
+    for (const officer of this.officers) {
+      if (officer.down <= 0 && officer.mesh.isEnabled() && this.sees(officer, tier, targetY, crouch))
+        this.observers.add(officer)
+      else this.observers.delete(officer)
+    }
+  }
+
+  // Require uninterrupted contact by the same officer. Check cover on every
+  // physics tick since even a short break between visibility scans counts.
+  private attemptArrest(dt: number, speed: number, grounded: boolean) {
+    const player = this.state
+    const canReach = (officer: Agent) =>
+      this.observers.has(officer) &&
+      dist(player, officer) <= arrest.reach &&
+      clearSight(
+        officer,
+        player,
+        ground(player.x, player.z) + arrest.handHeight,
+        this.walls,
+        arrest.handHeight,
+      )
+    const eligible = grounded && speed <= arrest.maxSpeed
+    if (!eligible || !this.arresting || !canReach(this.arresting)) {
+      this.arrestProgress = 0
+      this.arresting = eligible ? this.officers.find(canReach) : undefined
+    }
+    if (this.arresting) this.arrestProgress += dt / arrest.duration
+    return this.arrestProgress >= 1
+  }
+
+  update(dt: number, targetY: number, crouch: boolean, speed: number, grounded: boolean) {
+    const state = this.state
+    this.clearNotice = max(0, this.clearNotice - dt)
+    if (!state.heat) {
+      if (state.search || this.observers.size) this.clear()
       return
     }
-    const tier = Math.ceil(s.heat)
-    const scene = (s.search ??= begin(s.x, s.z, tier, 'Report received'))
-    this.nextScan -= dt
-    if (this.nextScan <= 0) {
-      this.nextScan = 1 / 15
-      for (const a of this.officers) {
-        if (a.down <= 0 && a.m.isEnabled() && this.sees(a, tier, y, crouch)) this.watching.add(a)
-        else this.watching.delete(a)
-      }
-    }
-    // Only one officer can make an arrest. Require uninterrupted contact
-    // and recheck cover at physics rate, even between visibility scans.
-    const canReach = (a: Agent) =>
-      this.watching.has(a) &&
-      dist(s, a) <= 1.95 &&
-      clearSight(a, s, ground(s.x, s.z) + 0.92, this.walls, 0.92)
-    if (!grounded || speed > 2.8 || !this.arresting || !canReach(this.arresting)) {
-      this.arrestTime = 0
-      this.arresting = grounded && speed <= 2.8 ? this.officers.find(canReach) : undefined
-    }
-    if (this.arresting) {
-      this.arrestTime += dt / 1.8
-      if (this.arrestTime >= 1) return true
-    }
-    const seen = this.watching.size > 0
+    const tier = Math.ceil(state.heat)
+    const scene = (state.search ??= begin(state.x, state.z, tier, 'Report received'))
+    this.scan(dt, tier, targetY, crouch)
+    if (this.attemptArrest(dt, speed, grounded)) return true
+
+    const seen = this.observers.size > 0
+    this.decayRate = !seen && crouch ? searchRules.hidingRate : 1
     if (seen) {
-      scene.x = s.x
-      scene.z = s.z
-    }
-    this.rate = !seen && crouch ? 1.65 : 1
-    if (seen) {
+      scene.x = state.x
+      scene.z = state.z
       scene.time = 0
       scene.peak = tier
     } else {
-      scene.time += dt * this.rate
-      s.heat = max(0, Math.ceil(scene.peak - max(0, scene.time - 3) / 3.5))
-      if (s.heat < tier) scene.severity = 0
-      if (!s.heat) {
+      scene.time += dt * this.decayRate
+      const fadingSeconds = max(0, scene.time - searchRules.graceSeconds)
+      state.heat = max(0, Math.ceil(scene.peak - fadingSeconds / searchRules.secondsPerCane))
+      if (state.heat < tier) scene.severity = 0
+      if (!state.heat) {
         this.clear()
-        this.cleared = 2.1
+        this.clearNotice = searchRules.clearNoticeSeconds
         return
       }
     }
-    if (s.heat >= 2 && (this.backup -= dt) <= 0) {
-      this.backup = tier >= 4 ? 1.6 : 3.2
+    if (state.heat >= armedTier && (this.dispatchIn -= dt) <= 0) {
+      this.dispatchIn = tier >= backupTier ? backup.urgentDelay : backup.normalDelay
       this.dispatch(tier, scene)
     }
   }
-  private detours = new WeakMap<Agent, number>()
-  walk(a: Agent, ang: number, step: number) {
-    const y = ground(a.x, a.z)
+
+  walk(officer: Agent, angle: number, step: number) {
+    const height = ground(officer.x, officer.z)
     const move = (heading: number) => {
-      const x = a.x + sin(heading) * step,
-        z = a.z + cos(heading) * step
-      if (this.blocked(x, z, 0.3, y)) return false
-      a.x = x
-      a.z = z
+      const x = officer.x + sin(heading) * step,
+        z = officer.z + cos(heading) * step
+      if (this.blocked(x, z, pursuit.officerRadius, height)) return false
+      officer.x = x
+      officer.z = z
       return true
     }
-    if (move(ang)) {
-      this.detours.delete(a)
+    if (move(angle)) {
+      this.detours.delete(officer)
       return
     }
-    // Keep sliding along the same face even when the goal is on the
-    // opposite side of a long wall. Otherwise the unit can oscillate.
-    const prior = this.detours.get(a)
+    // Keep sliding along the same wall face to avoid oscillation.
+    const prior = this.detours.get(officer)
     if (prior !== undefined && move(prior)) return
-    const quarter = Math.PI / 2,
-      axis = Math.round(ang / quarter) * quarter
-    const sign = abs(ang - axis) < 0.16 ? (a.phase % 2 ? 1 : -1) : Math.sign(ang - axis)
-    for (const heading of [axis, axis + sign * quarter, axis - sign * quarter]) {
+    const quarterTurn = Math.PI / 2
+    const axis = Math.round(angle / quarterTurn) * quarterTurn
+    const turn =
+      abs(angle - axis) < pursuit.headOnTolerance
+        ? officer.phase % 2
+          ? 1
+          : -1
+        : Math.sign(angle - axis)
+    for (const heading of [axis, axis + turn * quarterTurn, axis - turn * quarterTurn]) {
       if (move(heading)) {
-        this.detours.set(a, heading)
+        this.detours.set(officer, heading)
         return
       }
     }
   }
-  order(a: Agent, vx: number, vz: number) {
-    const s = this.s,
-      scene = s.search,
-      tier = Math.ceil(s.heat)
-    if (!scene || !tier || dist(a, scene) > response[tier]) return
-    const i = a.phase,
-      watch = this.watching.has(a),
-      d = dist(a, scene)
-    let x = scene.x,
-      z = scene.z,
-      v = pace[tier]
-    if (this.watching.size) {
-      if (tier >= 4 && d > 11 && (i % 3 !== 0 || tier === 5)) {
-        const lead = tier === 5 ? 1.05 : 0.69
-        const flank = (i % 2 ? 1 : -1) * min(6, d * 0.22)
-        const direction = Math.atan2(vx, vz)
-        x += vx * lead + cos(direction) * flank
-        z += vz * lead - sin(direction) * flank
-      }
-      if (watch && d < 1.25) v = 0
-    } else if (tier > 1 && d < searchRadius(scene.time) + 5) {
-      // Fan out into separate sectors as the report gets older.
-      const angle = i * 2.4 + scene.time * (i % 2 ? 0.58 : -0.58)
-      const radius = searchRadius(scene.time) * (0.38 + 0.28 * (i % 3))
-      x += sin(angle) * radius
-      z += cos(angle) * radius
-      v = min(v, 5.5)
+
+  private pursuitTarget(
+    scene: Point,
+    phase: number,
+    tier: number,
+    distance: number,
+    vx: number,
+    vz: number,
+  ) {
+    let { x, z } = scene
+    // Keep a direct pursuer in each group until emergency level.
+    const direct = phase % pursuit.directRouteInterval === 0 && tier !== maxHeat
+    if (tier < backupTier || distance <= pursuit.flankDistance || direct) return { x, z }
+
+    const lead = tier === maxHeat ? pursuit.emergencyLeadSeconds : pursuit.leadSeconds
+    const flank = (phase % 2 ? 1 : -1) * min(pursuit.maxFlank, distance * pursuit.flankRatio)
+    const direction = Math.atan2(vx, vz)
+    x += vx * lead + cos(direction) * flank
+    z += vz * lead - sin(direction) * flank
+    return { x, z }
+  }
+
+  private searchTarget(scene: Point, phase: number, age: number, searchExtent: number) {
+    const rotation = phase % 2 ? searchRules.rotationRate : -searchRules.rotationRate
+    const angle = phase * searchRules.sectorAngle + age * rotation
+    const ring = phase % searchRules.rings
+    const radius = searchExtent * (searchRules.innerFraction + searchRules.ringSpacing * ring)
+    return { x: scene.x + sin(angle) * radius, z: scene.z + cos(angle) * radius }
+  }
+
+  order(officer: Agent, vx: number, vz: number) {
+    const { search: scene, heat } = this.state
+    const tier = Math.ceil(heat)
+    if (!scene || !tier) return
+    const distance = dist(officer, scene)
+    if (distance > levels[tier].response) return
+
+    const watching = this.observers.has(officer)
+    let speed = levels[tier].speed
+    let target: Point
+    if (this.observers.size) {
+      target = this.pursuitTarget(scene, officer.phase, tier, distance, vx, vz)
+      if (watching && distance < pursuit.stopDistance) speed = 0
+    } else {
+      const extent = searchRadius(scene.time)
+      if (tier > alertTier && distance < extent + searchRules.approachMargin) {
+        target = this.searchTarget(scene, officer.phase, scene.time, extent)
+        speed = min(speed, searchRules.maxSpeed)
+      } else target = { x: scene.x, z: scene.z }
     }
     return {
-      target: { x, z },
-      speed: v,
-      reaching: this.arresting === a,
-      attack: watch && tier >= 2 && d < 30 && !this.arresting,
+      target,
+      speed,
+      reaching: this.arresting === officer,
+      attack: watching && tier >= armedTier && distance < pursuit.fireRange && !this.arresting,
     }
   }
 }

@@ -1,129 +1,168 @@
-import { type Save, guns, clamp } from './valley'
+import { type Save, guns, clamp, reserveMagazines, holstered } from './valley'
 
-// The selected slot is authoritative for saves and input. Keep drawing the
-// old model until it passes below the screen, even on a rapid direction change.
+const previewSeconds = 1.48
+const lowerSeconds = 0.092
+const drawSeconds = 0.128
+const reloadSeconds = 1.23
+const scroll = { idleMs: 110, detentPixels: 80, swipePixels: 30 }
+
+// The save tracks the selected slot. The outgoing model stays visible until
+// fully lowered, even if another selection arrives partway through the switch.
 export class Weapons {
   shown: number
   dip = 0
   preview = 0
-  locked = -1
+  locked = holstered
   reload = 0
-  queuedReload = false
+  private queuedReload = false
   pendingShot = false
-  private lastScroll = -Infinity
+  private lastScrollMs = -Infinity
   private wheelTravel = 0
-  private swipe = 0
-  private readyAt = guns.map(() => 0)
-  constructor(private s: Save) {
-    this.shown = s.weapon
+  private swipeDirection = 0
+  private readonly readyAt = guns.map(() => 0)
+
+  constructor(private readonly state: Save) {
+    this.shown = state.weapon
   }
+
+  private get canSwitch() {
+    return this.state.mode !== 'Drive' && this.state.mode !== 'Lift'
+  }
+
   get swapping() {
-    return this.shown !== this.s.weapon || this.dip > 0
+    return this.shown !== this.state.weapon || this.dip > 0
   }
+
   get cooling() {
-    return (this.readyAt[this.s.weapon] ?? 0) - this.s.elapsed
+    return (this.readyAt[this.state.weapon] ?? 0) - this.state.elapsed
   }
+
   fired() {
-    const i = this.s.weapon
-    this.readyAt[i] = this.s.elapsed + guns[i].cool
+    const { weapon, elapsed } = this.state
+    this.readyAt[weapon] = elapsed + guns[weapon].cool
   }
+
+  private cancelActions() {
+    this.reload = 0
+    this.queuedReload = false
+    this.pendingShot = false
+  }
+
   reset(slot: number) {
-    this.s.weapon = this.shown = slot
-    this.dip = this.reload = this.preview = 0
-    this.queuedReload = this.pendingShot = false
-    this.locked = -1
-    this.swipe = this.wheelTravel = 0
+    this.state.weapon = this.shown = slot
+    this.dip = this.preview = 0
+    this.cancelActions()
+    this.locked = holstered
+    this.resetSwipe()
   }
+
   select(slot: number) {
-    const s = this.s
-    if (slot < -1 || slot >= guns.length || s.mode === 'Drive' || s.mode === 'Lift') return
-    this.preview = 1.48
-    this.locked = -1
-    if (slot >= 0 && !s.owned.includes(slot)) {
+    if (slot < holstered || slot >= guns.length || !this.canSwitch) return
+    this.preview = previewSeconds
+    this.locked = holstered
+    if (slot >= 0 && !this.state.owned.includes(slot)) {
       this.locked = slot
       return
     }
-    if (s.weapon === slot) return
+    if (this.state.weapon === slot) return
     if (slot >= 0) {
-      s.lastWeapon = slot
+      this.state.lastWeapon = slot
       if (this.shown < 0) {
-        // Empty hands have no outgoing weapon to lower.
         this.shown = slot
         this.dip = 1
       }
     }
-    this.queuedReload = this.pendingShot = false
-    this.reload = 0
-    s.weapon = slot
+    this.cancelActions()
+    this.state.weapon = slot
   }
-  wheel(delta: number, time: number) {
-    const s = this.s,
-      dir = Math.sign(delta)
-    if (!delta || s.mode === 'Drive' || s.mode === 'Lift') return
-    // A trackpad swipe often emits dozens of decaying deltas. Once a
-    // fine scroll crosses the threshold, ignore inertia until it rests
-    // or reverses. Keep full wheel detents independent.
-    const gap = time - this.lastScroll
-    this.lastScroll = time
-    if (gap > 110 || this.swipe * dir < 0 || this.wheelTravel * dir < 0)
-      this.swipe = this.wheelTravel = 0
-    if (this.swipe) return
-    if (this.wheelTravel || Math.abs(delta) < 80) {
-      this.wheelTravel += delta
-      if (Math.abs(this.wheelTravel) < 30) return
-      this.swipe = dir
-      this.wheelTravel = 0
-    }
-    let n = s.weapon < 0 && dir < 0 ? 0 : s.weapon
-    for (let i = 0; i < guns.length; i++) {
-      n = (n + dir + guns.length) % guns.length
-      if (s.owned.includes(n)) {
-        this.select(n)
+
+  private resetSwipe() {
+    this.swipeDirection = 0
+    this.wheelTravel = 0
+  }
+
+  // Trackpads send decaying deltas. Count one selection per swipe until
+  // direction changes or the input goes idle. Full detents stay independent.
+  private scrollDirection(deltaPixels: number, timeMs: number) {
+    const direction = Math.sign(deltaPixels)
+    const gapMs = timeMs - this.lastScrollMs
+    this.lastScrollMs = timeMs
+    const reversed = this.swipeDirection * direction < 0 || this.wheelTravel * direction < 0
+    if (gapMs > scroll.idleMs || reversed) this.resetSwipe()
+    if (this.swipeDirection) return 0
+    if (!this.wheelTravel && Math.abs(deltaPixels) >= scroll.detentPixels) return direction
+
+    this.wheelTravel += deltaPixels
+    if (Math.abs(this.wheelTravel) < scroll.swipePixels) return 0
+    this.swipeDirection = direction
+    this.wheelTravel = 0
+    return direction
+  }
+
+  wheel(deltaPixels: number, timeMs: number) {
+    if (!deltaPixels || !this.canSwitch) return
+    const direction = this.scrollDirection(deltaPixels, timeMs)
+    if (!direction) return
+    const { weapon, owned } = this.state
+    // When holstered, enter the list at the first or last owned slot.
+    let slot = weapon < 0 && direction < 0 ? 0 : weapon
+    for (let checked = 0; checked < guns.length; checked++) {
+      slot = (slot + direction + guns.length) % guns.length
+      if (owned.includes(slot)) {
+        this.select(slot)
         return
       }
     }
   }
+
   get missingRounds() {
-    return this.s.owned.reduce(
-      (total, i) => total + guns[i].clip * 6 - this.s.ammo[i] - this.s.reserve[i],
+    const { owned, ammo, reserve } = this.state
+    return owned.reduce(
+      (total, slot) => total + guns[slot].clip * (1 + reserveMagazines) - ammo[slot] - reserve[slot],
       0,
     )
   }
+
   resupply() {
     const added = this.missingRounds
-    for (const i of this.s.owned) {
-      this.s.ammo[i] = guns[i].clip
-      this.s.reserve[i] = guns[i].clip * 5
+    for (const slot of this.state.owned) {
+      this.state.ammo[slot] = guns[slot].clip
+      this.state.reserve[slot] = guns[slot].clip * reserveMagazines
     }
-    this.reload = 0
-    this.queuedReload = this.pendingShot = false
+    this.cancelActions()
     return added
   }
+
   refill() {
-    const s = this.s,
-      i = s.weapon
-    if (i < 0 || !s.reserve[i] || s.ammo[i] >= guns[i].clip || this.reload > 0) return
+    const { weapon, ammo, reserve } = this.state
+    if (weapon < 0 || !reserve[weapon] || ammo[weapon] >= guns[weapon].clip || this.reload > 0) return
     this.pendingShot = false
     if (this.swapping) this.queuedReload = true
-    else this.reload = 1.23
+    else this.reload = reloadSeconds
   }
+
+  private updateDraw(dt: number) {
+    const { weapon } = this.state
+    if (this.shown !== weapon) {
+      this.dip = clamp(this.dip + dt / lowerSeconds)
+      if (this.dip === 1) this.shown = weapon
+    } else this.dip = clamp(this.dip - dt / drawSeconds)
+  }
+
   step(dt: number) {
-    const s = this.s,
-      i = s.weapon
     this.preview = Math.max(0, this.preview - dt)
-    if (this.shown !== i) {
-      this.dip = clamp(this.dip + dt / 0.092)
-      if (this.dip === 1) this.shown = i
-    } else this.dip = clamp(this.dip - dt / 0.128)
-    if (this.swapping || i < 0) return
+    this.updateDraw(dt)
+    const { weapon, ammo, reserve } = this.state
+    if (this.swapping || weapon < 0) return
     if (this.queuedReload) {
       this.queuedReload = false
       this.refill()
     }
-    if (this.reload > 0 && (this.reload = Math.max(0, this.reload - dt)) === 0) {
-      const rounds = Math.min(guns[i].clip - s.ammo[i], s.reserve[i])
-      s.ammo[i] += rounds
-      s.reserve[i] -= rounds
-    }
+    if (this.reload <= 0) return
+    this.reload = Math.max(0, this.reload - dt)
+    if (this.reload > 0) return
+    const rounds = Math.min(guns[weapon].clip - ammo[weapon], reserve[weapon])
+    ammo[weapon] += rounds
+    reserve[weapon] -= rounds
   }
 }

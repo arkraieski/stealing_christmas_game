@@ -5,8 +5,12 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
 import {
   fresh,
+  lodge,
   defaults,
   ops,
+  Upgrade,
+  holstered,
+  facilityRange,
   districts,
   weatherNames,
   upgrades,
@@ -19,11 +23,30 @@ import {
 import { renderer } from './render'
 import { build } from './world'
 import { createGame, type Game, avg, read, locked } from './game'
-import { $, logo, key, icon, map, makeHUD, clock } from './ui'
+import { $, logo, key, icon, makeHUD, clock } from './ui'
+import { attachAtlas } from './atlas'
+import { maxHeat } from './patrol'
+
+const timing = { noticeMs: 3200, loadRetryMs: 120, initDelayMs: 150, maxFrameSeconds: 0.086 }
+const titleActions = ['play', 'Controls', 'Settings']
+const settingsKey = 'frost-options'
+const wheelLinePixels = 40
+const snowMotion = {
+  pool: 1100,
+  menuCount: 95,
+  weatherCounts: [155, 0, 500, 55, 1050],
+  windThreshold: 700,
+  menuFall: 0.023,
+  fall: 0.11,
+  menuDrift: 0.011,
+  drift: 0.035,
+  strongWind: 0.46,
+}
+
 const canvas = $('#world') as HTMLCanvasElement,
   menu = $('#menu'),
   snow = $('#snow') as HTMLCanvasElement,
-  ctx = snow.getContext('2d')!
+  snowContext = snow.getContext('2d')!
 let failed = false
 let game: Game,
   engine: ReturnType<typeof renderer> & { world: ReturnType<typeof build> },
@@ -32,74 +55,89 @@ let game: Game,
   active = false,
   notice = 0,
   rebind = '',
-  focus = 0,
+  titleIndex = 0,
   requestingLock = false,
   manual = read('manual'),
   auto = read(),
-  s = auto || fresh()
+  state = auto || fresh()
 try {
-  s.settings = JSON.parse(localStorage.getItem('frost-options') || 'null') || s.settings
+  state.settings = JSON.parse(localStorage.getItem(settingsKey) || 'null') || state.settings
 } catch {}
 function loadSettings() {
-  s.settings = { ...defaults, ...s.settings }
-  if (!s.settings.keys.Jax) {
+  state.settings = { ...defaults, ...state.settings }
+  if (!state.settings.keys.Jax) {
     // Respect any earlier custom binding that already uses J.
-    s.settings.keys.Jax =
+    state.settings.keys.Jax =
       ['KeyJ', 'KeyB', 'KeyN', 'KeyY', 'KeyU', 'KeyL'].find(
-        (code) => !Object.values(s.settings.keys).includes(code),
+        (code) => !Object.values(state.settings.keys).includes(code),
       ) ?? 'KeyJ'
   }
 }
 loadSettings()
 const audio = snowAudio()
 function toast(msg: string) {
-  const el = $('#toast')
-  el.textContent = msg
-  el.classList.add('show')
+  const element = $('#toast')
+  element.textContent = msg
+  element.classList.add('show')
   clearTimeout(notice)
-  notice = window.setTimeout(() => el.classList.remove('show'), 3200)
+  notice = window.setTimeout(() => element.classList.remove('show'), timing.noticeMs)
 }
 function resize() {
   snow.width = innerWidth
   snow.height = innerHeight
   if (engine) {
     engine.engine.setHardwareScalingLevel(
-      [1.56, 1, 1 / Math.min(1.5, devicePixelRatio)][s.settings.quality],
+      [1.56, 1, 1 / Math.min(1.5, devicePixelRatio)][state.settings.quality],
     )
     engine.engine.resize()
   }
 }
 window.addEventListener('resize', resize)
 resize()
-const flakes = Array.from({ length: 1100 }, () => ({
+const flakes = Array.from({ length: snowMotion.pool }, () => ({
   x: Math.random(),
   y: Math.random(),
-  r: Math.random(),
-  u: Math.random(),
+  size: Math.random(),
+  opacity: Math.random(),
 }))
-function snowfall(dt: number) {
-  const { width: w, height: h } = snow
-  ctx.clearRect(0, 0, w, h)
-  if (
-    s.settings.reduced ||
-    (!screen &&
-      ((Math.abs(s.x) < 10 && s.z < -318 && s.z > -332) ||
-        game.world.buildings.some(
-          (b) => Math.abs(s.x - b.x) < b.w / 2 && Math.abs(s.z - b.z) < b.d / 2,
-        )))
+function underRoof() {
+  if (Math.abs(state.x) < lodge.halfWidth && state.z < lodge.roofEdgeZ && state.z > lodge.backZ)
+    return true
+  return game.world.buildings.some(
+    (building) =>
+      Math.abs(state.x - building.x) < building.width / 2 &&
+      Math.abs(state.z - building.z) < building.depth / 2,
   )
-    return
-  const n = screen ? 95 : [155, 0, 500, 55, 1050][s.weather],
-    wind = n > 700
-  ctx.fillStyle = '#fff'
-  for (let i = 0; i < n; i++) {
-    let p = flakes[i]
-    p.y = (p.y + dt * (screen ? 0.023 : 0.11) * (0.55 + p.r * 2)) % 1
-    p.x = (p.x + dt * (wind ? 0.46 : screen ? 0.011 : 0.035) * (0.65 + p.r) + 1) % 1
-    ctx.globalAlpha = 0.16 + p.u * 0.66
-    ctx.beginPath()
-    ctx.ellipse(w * p.x, h * p.y, 0.46 + 1.86 * p.r * p.r, 0.55 + 2.09 * p.r * p.r, 0, 0, 7)
-    ctx.fill()
+}
+function snowfall(dt: number) {
+  const { width, height } = snow
+  snowContext.clearRect(0, 0, width, height)
+  if (state.settings.reduced || (!screen && underRoof())) return
+  const flakeCount = screen ? snowMotion.menuCount : snowMotion.weatherCounts[state.weather]
+  const fallSpeed = screen ? snowMotion.menuFall : snowMotion.fall
+  const drift =
+    flakeCount > snowMotion.windThreshold
+      ? snowMotion.strongWind
+      : screen
+        ? snowMotion.menuDrift
+        : snowMotion.drift
+  snowContext.fillStyle = '#fff'
+  for (let index = 0; index < flakeCount; index++) {
+    const flake = flakes[index]
+    flake.y = (flake.y + dt * fallSpeed * (0.55 + flake.size * 2)) % 1
+    flake.x = (flake.x + dt * drift * (0.65 + flake.size) + 1) % 1
+    snowContext.globalAlpha = 0.16 + flake.opacity * 0.66
+    snowContext.beginPath()
+    snowContext.ellipse(
+      width * flake.x,
+      height * flake.y,
+      0.46 + 1.86 * flake.size * flake.size,
+      0.55 + 2.09 * flake.size * flake.size,
+      0,
+      0,
+      7,
+    )
+    snowContext.fill()
   }
 }
 function lock() {
@@ -124,18 +162,18 @@ function play() {
     return
   }
   // Request both while the play/resume gesture still has browser activation.
-  audio.start(s.settings.volume)
+  audio.start(state.settings.volume)
   lock()
   if (!engine) {
     toast('Loading Frostfall…')
     const source = screen
     setTimeout(() => {
       if (screen === source) play()
-    }, 120)
+    }, timing.loadRetryMs)
     return
   }
   if (!game) {
-    game = createGame(engine.world, engine, s, open, toast, audio.cue)
+    game = createGame(engine.world, engine, state, open, toast, audio.cue)
     hud = makeHUD(game)
   }
   if (!active && !auto) toast('Q for skis · W to push off · Tab for operations')
@@ -156,31 +194,31 @@ function title() {
  ${button('play', icon('play') + '<span>' + (auto ? 'Continue' : 'Play Game') + '</span>' + icon('arrow'), 'primary')}
  ${button('Controls', icon('controls') + 'Controls')}${button('Settings', icon('settings') + 'Settings')}
  </nav></main><footer>${key('↑')}${key('↓')} Navigate　 ${key('Enter')} Select</footer>`
-  focus = 0
+  titleIndex = 0
   highlight()
 }
 function highlight() {
-  Array.from(menu.querySelectorAll('nav button')).forEach((b, i) =>
-    b.classList.toggle('chosen', i === focus),
+  Array.from(menu.querySelectorAll('nav button')).forEach((control, index) =>
+    control.classList.toggle('chosen', index === titleIndex),
   )
 }
 const info = (name: string, value: string | number) =>
   `<div class="row"><span>${name}</span><strong>${value}</strong></div>`
 function settings() {
-  const o = s.settings
+  const options = state.settings
   return (
-    `<h2>Settings</h2><div class="row">Graphics quality<select id="quality">${['Performance', 'Balanced', 'High'].map((v, i) => `<option ${o.quality === i ? 'selected' : ''} value="${i}">${v}</option>`).join('')}</select></div>` +
+    `<h2>Settings</h2><div class="row">Graphics quality<select id="quality">${['Performance', 'Balanced', 'High'].map((quality, index) => `<option ${options.quality === index ? 'selected' : ''} value="${index}">${quality}</option>`).join('')}</select></div>` +
     (['sensitivity', 'fov'] as const)
       .map(
-        (n, i) =>
-          `<label class="row">${i ? 'Field of view' : 'Mouse sensitivity'}<span><input type="range" id="${n}" min="${i ? 55 : 0.2}" max="${i ? 104 : 3}" step="${i ? 1 : 0.1}" value="${o[n]}"><output>${o[n]}</output></span></label>`,
+        (setting, index) =>
+          `<label class="row">${index ? 'Field of view' : 'Mouse sensitivity'}<span><input type="range" id="${setting}" min="${index ? 55 : 0.2}" max="${index ? 104 : 3}" step="${index ? 1 : 0.1}" value="${options[setting]}"><output>${options[setting]}</output></span></label>`,
       )
       .join('') +
-    `<label class="row">Sound effects<span><input type="range" id="volume" min="0" max="100" step="1" value="${o.volume}"><output>${o.volume}</output></span></label>` +
+    `<label class="row">Sound effects<span><input type="range" id="volume" min="0" max="100" step="1" value="${options.volume}"><output>${options.volume}</output></span></label>` +
     (['reduced', 'bob', 'roll', 'shake', 'speedFov'] as const)
       .map(
-        (n, i) =>
-          `<label class="row">${['Reduced motion', 'Head bob', 'Camera banking', 'Impact shake', 'Speed-based field of view'][i]}<input type="checkbox" id="${n}" ${o[n] ? 'checked' : ''}></label>`,
+        (setting, index) =>
+          `<label class="row">${['Reduced motion', 'Head bob', 'Camera banking', 'Impact shake', 'Speed-based field of view'][index]}<input type="checkbox" id="${setting}" ${options[setting] ? 'checked' : ''}></label>`,
       )
       .join('') +
     button('Controls', 'Edit controls', 'bright')
@@ -188,9 +226,11 @@ function settings() {
 }
 function controls() {
   return (
-    `<h2>Controls</h2><p>Move the mouse to look. Draw a weapon before using left click to fire or right click to aim. On skis, sleds and snowmobiles, steer with A/D and middle click to face forward. Space brakes the snowmobile. Hold S to reverse. Scroll or use 1–7 to equip. Press ${key(s.settings.keys.Holster)} to holster or draw your last weapon. Use ${key(s.settings.keys.Jax)} to call Jax or send him to the lair. Escape pauses. Select a binding to change it.</p><div class="binds">` +
-    Object.entries(s.settings.keys)
-      .map(([k, v]) => button('bind-' + k, k + key(rebind === k ? 'Press…' : v)))
+    `<h2>Controls</h2><p>Move the mouse to look. Draw a weapon before using left click to fire or right click to aim. On skis, sleds and snowmobiles, steer with A/D and middle click to face forward. Space brakes the snowmobile. Hold S to reverse. Scroll or use 1–7 to equip. Press ${key(state.settings.keys.Holster)} to holster or draw your last weapon. Use ${key(state.settings.keys.Jax)} to call Jax or send him to the lair. Escape pauses. Select a binding to change it.</p><div class="binds">` +
+    Object.entries(state.settings.keys)
+      .map(([action, code]) =>
+        button('bind-' + action, action + key(rebind === action ? 'Press…' : code)),
+      )
       .join('') +
     '</div>' +
     button('resetKeys', 'Restore bindings', 'bright')
@@ -200,39 +240,39 @@ function missions() {
   return (
     `<h2>Operations</h2><p>Earn an extra bolt by staying below three candy canes. Starting a new job replaces the current one.</p>` +
     ops
-      .map((a, i) => {
-        const j = s.job?.id === i,
-          done = s.history.includes(i)
-        return `<article class="${j ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${a[0]} <small>+${a[2]} ⚡ ${a[3] ? ' · ' + a[3] + 's' : ''}</small></h3><p>${a[1]}</p>${s.best[i] ? 'Best time ' + s.best[i].toFixed(1) + 's' : ''}</div>${locked(s, i) ? '<small>Finish 5 unique jobs</small>' : button('job-' + i, j ? 'Restart' : done ? 'Replay' : 'Start', 'bright')}</article>`
+      .map((mission, missionId) => {
+        const current = state.job?.id === missionId,
+          done = state.history.includes(missionId)
+        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} ⚡ ${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${locked(state, missionId) ? '<small>Finish 5 unique jobs</small>' : button('job-' + missionId, current ? 'Restart' : done ? 'Replay' : 'Start', 'bright')}</article>`
       })
       .join('')
   )
 }
 function inventory() {
-  const atLocker = dist(s, pt('locker')) < 3.6 && !game.car()
+  const atLocker = dist(state, pt('locker')) < facilityRange && !game.car()
   const directions = atLocker
     ? 'Close Inventory to use the Armory.'
-    : s.heat > 2
+    : state.heat > 2
       ? 'Lose the patrol before returning to the summit lodge.'
-      : 'Use ' + key(s.settings.keys.Recall) + ' to return to the lodge. Enter and turn right.'
-  const supply = `<div class="supply"><div><h3>Armory · Free resupply</h3><p>${directions} Press ${key(s.settings.keys.Interact)} to fill every magazine, replenish reserves and heal.</p></div>${atLocker ? '' : button('armory', game.status.trackingArmory ? 'Unmark' : 'Mark Armory', 'bright')}</div>`
+      : 'Use ' + key(state.settings.keys.Recall) + ' to return to the lodge. Enter and turn right.'
+  const supply = `<div class="supply"><div><h3>Armory · Free resupply</h3><p>${directions} Press ${key(state.settings.keys.Interact)} to fill every magazine, replenish reserves and heal.</p></div>${atLocker ? '' : button('armory', game.status.trackingArmory ? 'Unmark' : 'Mark Armory', 'bright')}</div>`
   return (
-    `<h2>Inventory</h2>${supply}${info('Jax · ' + (s.jaxFollowing ? 'Following' : 'At the lair'), button('jax', s.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', s.bag + ' / ' + game.capacity())}${info('Sled', (s.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.up(1) ? button('sled', 'Switch') : ''))}${info('Gift vault', s.stored + ' / ' + game.storeMax())}${info(
+    `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
-      s.cars.reduce((a, c) => a + c.load, 0),
-    )}<p>Use ${key(s.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt for Workshop upgrades.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(s.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
+      state.cars.reduce((total, vehicle) => total + vehicle.load, 0),
+    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt for Workshop upgrades.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
     guns
-      .map((a, i) =>
+      .map((gun, slot) =>
         info(
-          key(String(i + 1)) + ' ' + a.name,
-          s.owned.includes(i)
-            ? s.ammo[i] +
+          key(String(slot + 1)) + ' ' + gun.name,
+          state.owned.includes(slot)
+            ? state.ammo[slot] +
                 ' loaded · ' +
-                s.reserve[i] +
+                state.reserve[slot] +
                 ' reserve　' +
-                (game.car() || s.mode === 'Lift'
+                (game.car() || state.mode === 'Lift'
                   ? 'On foot only'
-                  : button('equip-' + i, s.weapon === i ? 'Holster' : 'Draw'))
+                  : button('equip-' + slot, state.weapon === slot ? 'Holster' : 'Draw'))
             : 'Locked',
         ),
       )
@@ -245,8 +285,8 @@ function workshop() {
     '<h2>Workshop</h2><p>Spend bolts earned from operations, stashed presents and discoveries.</p>' +
     upgrades
       .map(
-        ([n, t, c], i) =>
-          `<article><div><h3>${n}</h3><p>${t}</p></div>${game.up(i) ? 'Fitted' : button('buy-' + i, c + ' bolts', 'bright')}</article>`,
+        ([name, description, cost], index) =>
+          `<article><div><h3>${name}</h3><p>${description}</p></div>${game.hasUpgrade(index) ? 'Fitted' : button('buy-' + index, cost + ' bolts', 'bright')}</article>`,
       )
       .join('')
   )
@@ -254,11 +294,18 @@ function workshop() {
 function garage() {
   return (
     '<h2>Snowmobile garage</h2><p>Retrieve and repair a snowmobile here. Stored cargo travels with it.</p>' +
-    s.cars
-      .map((c, i) =>
+    state.cars
+      .map((vehicle, index) =>
         info(
-          districts[district(c.x, c.z)] + ' #' + (i + 1) + ' · ' + c.hp + '% · ' + c.load + ' cargo',
-          button('drive-' + i, 'Drive', 'bright'),
+          districts[district(vehicle.x, vehicle.z)] +
+            ' #' +
+            (index + 1) +
+            ' · ' +
+            vehicle.hp +
+            '% · ' +
+            vehicle.load +
+            ' cargo',
+          button('drive-' + index, 'Drive', 'bright'),
         ),
       )
       .join('')
@@ -269,17 +316,41 @@ function pause() {
 }
 function sidebar() {
   const tips =
-    s.heat > 0
+    state.heat > 0
       ? 'Move away to interrupt an arrest. From two canes, patrols also fire. Break sight and crouch behind cover to lose them faster.'
-      : s.bag > 0
+      : state.bag > 0
         ? 'A gift in the vault is worth a bolt. T takes you back to the lodge.'
-        : avg(s) < 51
+        : avg(state) < 51
           ? 'The square is looking delightfully bleak.'
-          : s.job
+          : state.job
             ? game.objective()
             : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
-  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(s)} · ${weatherNames[s.weather]}<br>Patrol units　${game.world.people.filter((a) => a.kind === 'Patrol' && a.m.isEnabled()).length}　 Heat ${Math.ceil(s.heat)}/5</div>${info('Global cheer', avg(s) + '%')}${districts.map((n, i) => `<div class="meter">${n}<span>${s.cheer[i]}%</span><div><i style="width:${s.cheer[i]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${s.job ? button('abort', 'Abandon ' + ops[s.job.id][0]) : ''}</aside>`
+  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', avg(state) + '%')}${districts.map((name, index) => `<div class="meter">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
 }
+function historyPage() {
+  return (
+    '<h2>History</h2>' +
+    (state.history
+      .map((id, index) => info('#' + (index + 1), ops[id].name))
+      .reverse()
+      .join('') || 'No completed jobs yet.')
+  )
+}
+function mapPage() {
+  return '<canvas id="atlas" width="900" height="1080"></canvas><p class="legend">Click to pin · Scroll to zoom · <em>● You</em>　🟡 Objective　🔴 Gifts　🔵 Rides</p>'
+}
+const panels: Record<string, () => string> = {
+  Settings: settings,
+  Controls: controls,
+  Pause: pause,
+  Operations: missions,
+  Garage: garage,
+  Inventory: inventory,
+  Workshop: workshop,
+  History: historyPage,
+  Map: mapPage,
+}
+const tabs = ['Operations', 'Map', 'Inventory', 'Workshop', 'History']
 function open(page: string) {
   screen = page
   rebind = ''
@@ -293,223 +364,215 @@ function open(page: string) {
     return
   }
   let small = ['Pause', 'Controls', 'Settings'].includes(page)
-  menu.innerHTML = `<section class="console ${small ? 'small' : ''}"><header><b>${small ? 'Grand Theft Christmas' : dist(s, pt('hq')) < 11 ? 'Operations Control' : 'Portable Control'}</b><span>${!small ? icon('gift') + ' ' + s.bag + '　' + icon('bolt') + ' ' + s.credits + ' Bolts' : ''}</span>${button('back', icon('close'))}</header>
- ${small ? '' : '<div class="tabs">' + ['Operations', 'Map', 'Inventory', 'Workshop', 'History'].map((n) => button(n, n, page === n ? 'on' : '')).join('') + '</div>'}
- <div class="split"><div class="content">${
-   page === 'Settings'
-     ? settings()
-     : page === 'Controls'
-       ? controls()
-       : page === 'Pause'
-         ? pause()
-         : page === 'Operations'
-           ? missions()
-           : page === 'Garage'
-             ? garage()
-             : page === 'Inventory'
-               ? inventory()
-               : page === 'Workshop'
-                 ? workshop()
-                 : page === 'History'
-                   ? '<h2>History</h2>' +
-                     (s.history
-                       .map((id, i) => info('#' + (i + 1), ops[id][0]))
-                       .reverse()
-                       .join('') || 'No completed jobs yet.')
-                   : '<canvas id="atlas" width="900" height="1080"></canvas><p class="legend">Click to pin · Scroll to zoom · <em>● You</em>　🟡 Objective　🔴 Gifts　🔵 Rides</p>'
- }</div>
+  menu.innerHTML = `<section class="console ${small ? 'small' : ''}"><header><b>${small ? 'Grand Theft Christmas' : dist(state, pt('hq')) < 11 ? 'Operations Control' : 'Portable Control'}</b><span>${!small ? icon('gift') + ' ' + state.bag + '　' + icon('bolt') + ' ' + state.credits + ' Bolts' : ''}</span>${button('back', icon('close'))}</header>
+ ${small ? '' : '<div class="tabs">' + tabs.map((name) => button(name, name, page === name ? 'on' : '')).join('') + '</div>'}
+ <div class="split"><div class="content">${(panels[page] ?? mapPage)()}</div>
  ${small ? '' : sidebar()}</div>${small ? button('back', '← Back', 'back') : ''}</section>`
-  if (page === 'Map') {
-    let c = $('#atlas') as HTMLCanvasElement,
-      view = { x: 0, z: -76, zoom: 1 }
-    const draw = () => map(c, game, false, view)
-    const cursor = (e: MouseEvent) => {
-      let r = c.getBoundingClientRect()
-      return {
-        x: view.x + (((e.clientX - r.left) / r.width - 0.5) * 500) / view.zoom,
-        z: view.z + ((0.5 - (e.clientY - r.top) / r.height) * 600) / view.zoom,
-      }
-    }
-    draw()
-    c.onwheel = (e) => {
-      e.preventDefault()
-      let p = cursor(e)
-      view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * 0.003), 1, 4)
-      let q = cursor(e)
-      const limit = 1 - 1 / view.zoom
-      view.x = clamp(view.x + p.x - q.x, -250 * limit, 250 * limit)
-      view.z = clamp(view.z + p.z - q.z, -76 - 300 * limit, -76 + 300 * limit)
-      draw()
-    }
-    c.onclick = (e) => {
-      let p = cursor(e)
-      s.waypoint = { x: clamp(p.x, -212, 212), z: clamp(p.z, -345, 189) }
-      draw()
-      toast(s.job ? 'Pin saved · Visible after job completion' : 'Waypoint set')
-    }
-  }
+  if (page === 'Map') attachAtlas($('#atlas') as HTMLCanvasElement, game, toast)
 }
 function saveSettings() {
   try {
-    localStorage.setItem('frost-options', JSON.stringify(s.settings))
+    localStorage.setItem(settingsKey, JSON.stringify(state.settings))
   } catch {}
   resize()
 }
-menu.oninput = (e) => {
-  let a = e.target as HTMLInputElement
-  Object.assign(s.settings, { [a.id]: a.type === 'checkbox' ? a.checked : +a.value })
-  if (a.type === 'range') a.nextElementSibling!.textContent = a.value
+menu.oninput = (event) => {
+  let input = event.target as HTMLInputElement
+  Object.assign(state.settings, { [input.id]: input.type === 'checkbox' ? input.checked : +input.value })
+  if (input.type === 'range') input.nextElementSibling!.textContent = input.value
   saveSettings()
 }
 function back() {
   if (active && ['Settings', 'Controls'].includes(screen)) open('Pause')
   else close()
 }
-function action(id: string) {
-  let [what, arg] = id.split('-'),
-    n = +arg
-  if (what === 'play') play()
-  else if (what === 'back') back()
-  else if (what === 'bind') {
-    let b = menu.querySelector('[data-do="' + id + '"] kbd')!
-    rebind = arg
-    b.textContent = 'Press…'
-  } else if (what === 'resetKeys') {
-    s.settings.keys = { ...defaults.keys }
-    saveSettings()
-    open(screen)
-  } else if (what === 'job') {
-    game.start(n)
-    play()
-  } else if (what === 'drive') {
-    if (game.deliver(n)) play()
-  } else if (what === 'sled') {
-    if (s.mode === 'Sled' && !s.comet && s.bag > game.capacity() - 4) {
-      toast('Unload four gifts first')
-      return
-    }
-    s.comet = !s.comet
-    game.save()
-    open('Inventory')
-  } else if (what === 'jax') {
-    game.toggleJax()
-    open('Inventory')
-  } else if (what === 'armory') {
-    game.trackArmory()
-    play()
-  } else if (what === 'equip') {
-    game.equip(s.weapon === n ? -1 : n)
-    play()
-  } else if (what === 'buy') {
-    let cost = +upgrades[n][2]
-    if (s.credits < cost) {
-      toast('Need ' + (cost - s.credits) + ' more bolts')
-      return
-    }
-    s.credits -= cost
-    s.up.push(n)
-    if (n === 1) s.comet = s.bag <= 11
-    if (n === 4) s.owned = guns.map((_, i) => i)
-    game.save()
-    let scroll = $('.content').scrollTop
-    open(screen)
-    $('.content').scrollTop = scroll
-  } else if (what === 'abort') {
-    game.fail('Job abandoned')
-    open(screen)
-  } else if (what === 'restore') {
-    game.restore()
-    open(screen)
-  } else if (what === 'home') {
-    game.recall()
-    play()
-  } else if (what === 'save') {
-    if (game.save('manual')) {
-      manual = read('manual')
-      open('Pause')
-      toast('Checkpoint saved')
-    }
-  } else if (what === 'quit') {
-    game.save()
-    auto = read()
-    active = false
-    open('Title')
-  } else if (what === 'load' && manual) {
-    Object.assign(s, structuredClone(manual))
-    loadSettings()
-    saveSettings()
-    game.save()
-    location.reload()
-  } else open(what)
-}
-menu.onclick = (e) => {
-  let b = (e.target as Element).closest('button')
-  if (b?.dataset.do) action(b.dataset.do)
-}
-menu.onpointermove = (e) => {
-  if (screen === 'Title') {
-    let b = (e.target as Element).closest('button')
-    if (b) {
-      focus = Array.from(menu.querySelectorAll('nav button')).indexOf(b)
-      highlight()
-    }
-  }
-}
-window.addEventListener('keydown', (e) => {
-  const c = e.code
-  if (rebind) {
-    e.preventDefault()
-    if (c !== 'Escape') {
-      let keys = s.settings.keys,
-        old = Object.keys(keys).find((k) => keys[k] === c)
-      if (old) keys[old] = keys[rebind]
-      keys[rebind] = c
-      saveSettings()
-    }
-    open('Controls')
+function switchSled() {
+  if (state.mode === 'Sled' && !state.comet && state.bag > game.capacity() - 4) {
+    toast('Unload four gifts first')
     return
   }
-  if (c === 'Tab' || (!screen && !e.metaKey && !e.ctrlKey)) e.preventDefault()
-  if (e.repeat) return
-  if (!screen) game.input(c)
-  else if (screen === 'Title') {
-    if (['ArrowDown', 'ArrowUp', 'Tab'].includes(c)) {
-      focus = (focus + (c === 'ArrowUp' ? 2 : 1)) % 3
+  state.comet = !state.comet
+  game.save()
+  open('Inventory')
+}
+function purchaseUpgrade(index: number) {
+  const [, , cost] = upgrades[index]
+  if (state.credits < cost) {
+    toast('Need ' + (cost - state.credits) + ' more bolts')
+    return
+  }
+  state.credits -= cost
+  state.up.push(index)
+  if (index === Upgrade.CometSled) state.comet = state.bag <= 11
+  if (index === Upgrade.Arsenal) state.owned = guns.map((_, index) => index)
+  game.save()
+  let scroll = $('.content').scrollTop
+  open(screen)
+  $('.content').scrollTop = scroll
+}
+function saveCheckpoint() {
+  if (game.save('manual')) {
+    manual = read('manual')
+    open('Pause')
+    toast('Checkpoint saved')
+  }
+}
+function loadCheckpoint() {
+  if (!manual) return open('load')
+  Object.assign(state, structuredClone(manual))
+  loadSettings()
+  saveSettings()
+  game.save()
+  location.reload()
+}
+function quitToTitle() {
+  game.save()
+  auto = read()
+  active = false
+  open('Title')
+}
+
+const menuActions: Record<string, (argument: string) => void> = {
+  play,
+  back,
+  save: saveCheckpoint,
+  load: loadCheckpoint,
+  quit: quitToTitle,
+  sled: switchSled,
+  bind(binding) {
+    rebind = binding
+    menu.querySelector('[data-do="bind-' + binding + '"] kbd')!.textContent = 'Press…'
+  },
+  resetKeys() {
+    state.settings.keys = { ...defaults.keys }
+    saveSettings()
+    open(screen)
+  },
+  job(id) {
+    game.start(Number(id))
+    play()
+  },
+  drive(id) {
+    if (game.deliver(Number(id))) play()
+  },
+  jax() {
+    game.toggleJax()
+    open('Inventory')
+  },
+  armory() {
+    game.trackArmory()
+    play()
+  },
+  equip(id) {
+    const slot = Number(id)
+    game.equip(state.weapon === slot ? holstered : slot)
+    play()
+  },
+  buy(id) {
+    purchaseUpgrade(Number(id))
+  },
+  abort() {
+    game.fail('Job abandoned')
+    open(screen)
+  },
+  restore() {
+    game.restore()
+    open(screen)
+  },
+  home() {
+    game.recall()
+    play()
+  },
+}
+
+function action(id: string) {
+  const [command, argument] = id.split('-')
+  const handler = menuActions[command]
+  if (handler) handler(argument)
+  else open(command)
+}
+menu.onclick = (event) => {
+  let control = (event.target as Element).closest('button')
+  if (control?.dataset.do) action(control.dataset.do)
+}
+menu.onpointermove = (event) => {
+  if (screen === 'Title') {
+    let control = (event.target as Element).closest('button')
+    if (control) {
+      titleIndex = Array.from(menu.querySelectorAll('nav button')).indexOf(control)
       highlight()
     }
-    if (c === 'Enter' || c === 'Space') {
-      e.preventDefault()
-      action(['play', 'Controls', 'Settings'][focus])
-    }
-  } else if (
-    c === 'Escape' ||
-    (active && (c === s.settings.keys[screen] || c === s.settings.keys.Pause))
+  }
+}
+function assignKey(code: string) {
+  if (code !== 'Escape') {
+    let keys = state.settings.keys,
+      old = Object.keys(keys).find((action) => keys[action] === code)
+    if (old) keys[old] = keys[rebind]
+    keys[rebind] = code
+    saveSettings()
+  }
+  open('Controls')
+}
+function titleKey(event: KeyboardEvent) {
+  const { code } = event
+  if (['ArrowDown', 'ArrowUp', 'Tab'].includes(code)) {
+    const direction = code === 'ArrowUp' ? -1 : 1
+    titleIndex = (titleIndex + direction + titleActions.length) % titleActions.length
+    highlight()
+  }
+  if (code === 'Enter' || code === 'Space') {
+    event.preventDefault()
+    action(titleActions[titleIndex])
+  }
+}
+window.addEventListener('keydown', (event) => {
+  const { code } = event
+  if (rebind) {
+    event.preventDefault()
+    return assignKey(code)
+  }
+  if (code === 'Tab' || (!screen && !event.metaKey && !event.ctrlKey)) event.preventDefault()
+  if (event.repeat) return
+  if (!screen) game.input(code)
+  else if (screen === 'Title') titleKey(event)
+  else if (
+    code === 'Escape' ||
+    (active && (code === state.settings.keys[screen] || code === state.settings.keys.Pause))
   )
     back()
 })
-window.onkeyup = (e) => game?.keys.delete(e.code)
+window.onkeyup = (event) => game?.keys.delete(event.code)
 window.onblur = () => {
   if (!screen) open('Pause')
 }
-canvas.oncontextmenu = (e) => e.preventDefault()
-canvas.onmousedown = (e) => {
+canvas.oncontextmenu = (event) => event.preventDefault()
+canvas.onmousedown = (event) => {
   if (screen) return
-  e.preventDefault()
+  event.preventDefault()
   if (!document.pointerLockElement) lock()
-  audio.start(s.settings.volume)
-  game.button(e.button, true)
+  audio.start(state.settings.volume)
+  game.button(event.button, true)
 }
-window.onmouseup = (e) => game?.button(e.button, false)
-window.onmousemove = (e) => {
+window.onmouseup = (event) => game?.button(event.button, false)
+window.onmousemove = (event) => {
   // Embedded browsers can deny pointer lock. Relative movement still works
   // inside the canvas without requiring either mouse button to be held.
-  if (!screen && (document.pointerLockElement === canvas || e.target === canvas))
-    game.mouse(e.movementX, e.movementY)
+  if (!screen && (document.pointerLockElement === canvas || event.target === canvas))
+    game.mouse(event.movementX, event.movementY)
 }
-canvas.onwheel = (e) => {
-  if (screen || e.ctrlKey) return
-  e.preventDefault()
-  game.wheel(e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1), e.timeStamp)
+canvas.onwheel = (event) => {
+  if (screen || event.ctrlKey) return
+  event.preventDefault()
+  game.wheel(
+    event.deltaY *
+      (event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? wheelLinePixels
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? innerHeight
+          : 1),
+    event.timeStamp,
+  )
 }
 document.onpointerlockchange = () => {
   requestingLock = false
@@ -517,13 +580,13 @@ document.onpointerlockchange = () => {
 }
 window.addEventListener('pagehide', () => game?.save())
 open('Title')
-let then = performance.now()
+let previousFrameMs = performance.now()
 function frame(now: number) {
-  let dt = clamp((now - then) / 1000, 0, 0.086)
-  then = now
+  let dt = clamp((now - previousFrameMs) / 1000, 0, timing.maxFrameSeconds)
+  previousFrameMs = now
   if (!screen && game) {
     game.frame(dt)
-    audio.update(s, game.status)
+    audio.update(state, game.status)
     hud()
   }
   snowfall(dt)
@@ -532,12 +595,12 @@ function frame(now: number) {
 requestAnimationFrame(frame)
 setTimeout(() => {
   try {
-    const r = renderer(canvas)
-    engine = Object.assign(r, { world: build() })
+    const render = renderer(canvas)
+    engine = Object.assign(render, { world: build() })
     resize()
   } catch (err) {
     failed = true
     console.error(err)
     toast('Unable to start 3D · Check WebGL support')
   }
-}, 150)
+}, timing.initDelayMs)

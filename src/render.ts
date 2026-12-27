@@ -7,8 +7,8 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { PI, sin, cos, clamp, type Save } from './valley'
-export { Vector3 as V, Mesh }
-export type P = [number, number, number]
+export { Vector3, Mesh }
+export type VertexPosition = [x: number, y: number, z: number]
 export const snow = 0xe2f3ff,
   wood = 0x784039,
   dark = 0x182138,
@@ -16,135 +16,292 @@ export const snow = 0xe2f3ff,
   gold = 0xffb329,
   ice = 0x79cbea
 export const lights = [0xff2542, 0xffbb24, 0x24fff4, 0xff50be, 0xffee8b, 0x79ff49]
-export function tint(c: number, k: number) {
+const byteMask = 0xff
+const redShift = 16
+const greenShift = 8
+export function tint(color: number, shade: number) {
   return (
-    (clamp((c >> 16) * k, 0, 255) << 16) |
-    (clamp(((c >> 8) & 255) * k, 0, 255) << 8) |
-    clamp((c & 255) * k, 0, 255) |
+    (clamp((color >> redShift) * shade, 0, byteMask) << redShift) |
+    (clamp(((color >> greenShift) & byteMask) * shade, 0, byteMask) << greenShift) |
+    clamp((color & byteMask) * shade, 0, byteMask) |
     0
   )
 }
-let scene: Scene, mat: ShaderMaterial, halo: ShaderMaterial
+let scene: Scene, surfaceMaterial: ShaderMaterial, halo: ShaderMaterial
+// Per-face brightness is baked into vertex colours, independent of ambient light.
+const boxShade = { back: 0.9, front: 0.82, right: 0.62, left: 0.76, top: 1.08, bottom: 0.49 }
+const coneShade = { base: 0.84, contrast: 0.22, lightAngle: 2.3, cap: 1.1 }
+const lineShade = { side: 0.8, top: 1, bottom: 0.65 }
+const ballProfile = {
+  lowerShade: 0.9,
+  baseShade: 0.8,
+  upperHeight: 0.68,
+  upperRadius: 0.74,
+  capHeight: 0.32,
+  lowerHeight: 0.72,
+  lowerRadius: 0.7,
+  baseHeight: 0.28,
+}
+const defaultSegments = 8
+const verticalThreshold = 0.95
 export class Geo {
-  p: number[] = []
-  i: number[] = []
-  c: number[] = []
-  point(p: P, c: number, l: number, k = 1) {
-    this.p.push(...p)
-    this.c.push(((c >> 16) * k) / 255, (((c >> 8) & 255) * k) / 255, ((c & 255) * k) / 255, l)
+  private readonly positions: number[] = []
+  private readonly indices: number[] = []
+  private readonly colors: number[] = []
+  get vertexCount() {
+    return this.positions.length / 3
   }
-  tri(a: P, b: P, c: P, color: number, l = 0, k = 1) {
-    const n = this.p.length / 3
-    this.point(a, color, l, k)
-    this.point(b, color, l, k)
-    this.point(c, color, l, k)
-    this.i.push(n, n + 1, n + 2)
+  private point(vertex: VertexPosition, color: number, emission: number, shade = 1) {
+    this.positions.push(...vertex)
+    this.colors.push(
+      ((color >> redShift) * shade) / byteMask,
+      (((color >> greenShift) & byteMask) * shade) / byteMask,
+      ((color & byteMask) * shade) / byteMask,
+      emission,
+    )
   }
-  quad(a: P, b: P, c: P, d: P, color: number, l = 0, k = 1) {
-    let n = this.p.length / 3
-    for (const p of [a, b, c, d]) this.point(p, color, l, k)
-    this.i.push(n, n + 1, n + 2, n, n + 2, n + 3)
+  tri(
+    first: VertexPosition,
+    second: VertexPosition,
+    third: VertexPosition,
+    color: number,
+    emission = 0,
+    shade = 1,
+  ) {
+    const firstIndex = this.vertexCount
+    this.point(first, color, emission, shade)
+    this.point(second, color, emission, shade)
+    this.point(third, color, emission, shade)
+    this.indices.push(firstIndex, firstIndex + 1, firstIndex + 2)
+  }
+  private indexQuad(firstIndex: number) {
+    this.indices.push(
+      firstIndex,
+      firstIndex + 1,
+      firstIndex + 2,
+      firstIndex,
+      firstIndex + 2,
+      firstIndex + 3,
+    )
+  }
+  quad(
+    first: VertexPosition,
+    second: VertexPosition,
+    third: VertexPosition,
+    fourth: VertexPosition,
+    color: number,
+    emission = 0,
+    shade = 1,
+  ) {
+    const firstIndex = this.vertexCount
+    for (const vertex of [first, second, third, fourth]) this.point(vertex, color, emission, shade)
+    this.indexQuad(firstIndex)
   }
   box(
     x: number,
     y: number,
     z: number,
-    w: number,
-    h: number,
-    d: number,
-    c: number,
-    l = 0,
+    width: number,
+    height: number,
+    depth: number,
+    color: number,
+    emission = 0,
     roll = 0,
     yaw = 0,
   ) {
-    let a = cos(roll),
-      b = sin(roll),
-      s = sin(yaw),
-      t = cos(yaw)
-    const pt = (i: number, j: number, k: number): P => {
-      let u = (i * w * a - j * h * b) * 0.5
+    const cosRoll = cos(roll),
+      sinRoll = sin(roll),
+      sinYaw = sin(yaw),
+      cosYaw = cos(yaw)
+    const corner = (sideX: number, sideY: number, sideZ: number): VertexPosition => {
+      const rotatedX = (sideX * width * cosRoll - sideY * height * sinRoll) * 0.5
       return [
-        x + u * t + k * d * s * 0.5,
-        y + (i * w * b + j * h * a) * 0.5,
-        z - u * s + k * d * t * 0.5,
+        x + rotatedX * cosYaw + sideZ * depth * sinYaw * 0.5,
+        y + (sideX * width * sinRoll + sideY * height * cosRoll) * 0.5,
+        z - rotatedX * sinYaw + sideZ * depth * cosYaw * 0.5,
       ]
     }
-    const A = pt(-1, -1, -1),
-      B = pt(1, -1, -1),
-      C = pt(1, 1, -1),
-      D = pt(-1, 1, -1),
-      E = pt(-1, -1, 1),
-      F = pt(1, -1, 1),
-      G = pt(1, 1, 1),
-      H = pt(-1, 1, 1)
-    this.quad(A, B, C, D, c, l, 0.9)
-    this.quad(E, F, G, H, c, l, 0.82)
-    this.quad(B, F, G, C, c, l, 0.62)
-    this.quad(A, D, H, E, c, l, 0.76)
-    this.quad(D, C, G, H, c, l, 1.08)
-    this.quad(A, B, F, E, c, l, 0.49)
+    const backBottomLeft = corner(-1, -1, -1),
+      backBottomRight = corner(1, -1, -1),
+      backTopRight = corner(1, 1, -1),
+      backTopLeft = corner(-1, 1, -1),
+      frontBottomLeft = corner(-1, -1, 1),
+      frontBottomRight = corner(1, -1, 1),
+      frontTopRight = corner(1, 1, 1),
+      frontTopLeft = corner(-1, 1, 1)
+    this.quad(backBottomLeft, backBottomRight, backTopRight, backTopLeft, color, emission, boxShade.back)
+    this.quad(
+      frontBottomLeft,
+      frontBottomRight,
+      frontTopRight,
+      frontTopLeft,
+      color,
+      emission,
+      boxShade.front,
+    )
+    this.quad(
+      backBottomRight,
+      frontBottomRight,
+      frontTopRight,
+      backTopRight,
+      color,
+      emission,
+      boxShade.right,
+    )
+    this.quad(backBottomLeft, backTopLeft, frontTopLeft, frontBottomLeft, color, emission, boxShade.left)
+    this.quad(backTopLeft, backTopRight, frontTopRight, frontTopLeft, color, emission, boxShade.top)
+    this.quad(
+      backBottomLeft,
+      backBottomRight,
+      frontBottomRight,
+      frontBottomLeft,
+      color,
+      emission,
+      boxShade.bottom,
+    )
   }
   cone(
     x: number,
     y: number,
     z: number,
-    r: number,
-    h: number,
-    c: number,
-    top = 0,
-    n = 8,
-    l = 0,
-    depth = 1,
+    radius: number,
+    height: number,
+    color: number,
+    topRadius = 0,
+    segments = defaultSegments,
+    emission = 0,
+    depthScale = 1,
   ) {
-    let A: P = [x + r, y, z],
-      B: P = [x + top, y + h, z]
-    for (let i = 1; i <= n; i++) {
-      const t = (i * 2 * PI) / n,
-        a: P = [x + r * cos(t), y, z + r * sin(t) * depth],
-        b: P = [x + top * cos(t), y + h, z + top * sin(t) * depth],
-        k = 0.84 + 0.22 * cos(t + 2.3)
-      if (top) this.quad(A, B, b, a, c, l, k)
-      else this.tri(A, b, a, c, l, k)
-      if (top) this.tri(B, [x, y + h, z], b, c, l, 1.1)
-      A = a
-      B = b
+    let previousBase: VertexPosition = [x + radius, y, z],
+      previousTop: VertexPosition = [x + topRadius, y + height, z]
+    for (let index = 1; index <= segments; index++) {
+      const angle = (index * 2 * PI) / segments,
+        basePoint: VertexPosition = [x + radius * cos(angle), y, z + radius * sin(angle) * depthScale],
+        topPoint: VertexPosition = [
+          x + topRadius * cos(angle),
+          y + height,
+          z + topRadius * sin(angle) * depthScale,
+        ],
+        shade = coneShade.base + coneShade.contrast * cos(angle + coneShade.lightAngle)
+      if (topRadius) this.quad(previousBase, previousTop, topPoint, basePoint, color, emission, shade)
+      else this.tri(previousBase, topPoint, basePoint, color, emission, shade)
+      if (topRadius) this.tri(previousTop, [x, y + height, z], topPoint, color, emission, coneShade.cap)
+      previousBase = basePoint
+      previousTop = topPoint
     }
   }
-  ball(x: number, y: number, z: number, r: number, c: number, l = 0, h = 1, d = 1, n = 8) {
-    this.cone(x, y, z, r, r * 0.68 * h, c, r * 0.74, n, l, d)
-    this.cone(x, y + 0.68 * r * h, z, 0.74 * r, r * 0.32 * h, c, 0, n, l, d)
-    this.cone(x, y, z, r, -r * 0.72 * h, tint(c, 0.9), r * 0.7, n, l, d)
-    this.cone(x, y - 0.72 * r * h, z, 0.7 * r, -r * 0.28 * h, tint(c, 0.8), 0, n, l, d)
+  ball(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    color: number,
+    emission = 0,
+    heightScale = 1,
+    depthScale = 1,
+    segments = defaultSegments,
+  ) {
+    this.cone(
+      x,
+      y,
+      z,
+      radius,
+      radius * ballProfile.upperHeight * heightScale,
+      color,
+      radius * ballProfile.upperRadius,
+      segments,
+      emission,
+      depthScale,
+    )
+    this.cone(
+      x,
+      y + ballProfile.upperHeight * radius * heightScale,
+      z,
+      ballProfile.upperRadius * radius,
+      radius * ballProfile.capHeight * heightScale,
+      color,
+      0,
+      segments,
+      emission,
+      depthScale,
+    )
+    this.cone(
+      x,
+      y,
+      z,
+      radius,
+      -radius * ballProfile.lowerHeight * heightScale,
+      tint(color, ballProfile.lowerShade),
+      radius * ballProfile.lowerRadius,
+      segments,
+      emission,
+      depthScale,
+    )
+    this.cone(
+      x,
+      y - ballProfile.lowerHeight * radius * heightScale,
+      z,
+      ballProfile.lowerRadius * radius,
+      -radius * ballProfile.baseHeight * heightScale,
+      tint(color, ballProfile.baseShade),
+      0,
+      segments,
+      emission,
+      depthScale,
+    )
   }
-  line(a: P, b: P, r: number, c: number, l = 0) {
-    const v = Vector3.FromArray(b).subtract(Vector3.FromArray(a)).normalize(),
-      u = Vector3.Cross(v, Math.abs(v.y) > 0.95 ? Vector3.Right() : Vector3.Up())
+  line(start: VertexPosition, end: VertexPosition, radius: number, color: number, emission = 0) {
+    const direction = Vector3.FromArray(end).subtract(Vector3.FromArray(start)).normalize(),
+      right = Vector3.Cross(
+        direction,
+        Math.abs(direction.y) > verticalThreshold ? Vector3.Right() : Vector3.Up(),
+      )
         .normalize()
-        .scale(r),
-      w = Vector3.Cross(v, u)
-    const p = (b: P, i: number, j: number) =>
-      Vector3.FromArray(b).add(u.scale(i)).add(w.scale(j)).asArray() as P
-    for (let i of [-1, 1]) {
-      this.quad(p(a, i, -1), p(a, i, 1), p(b, i, 1), p(b, i, -1), c, l, 0.8)
-      this.quad(p(a, -1, i), p(a, 1, i), p(b, 1, i), p(b, -1, i), c, l, i === 1 ? 1 : 0.65)
+        .scale(radius),
+      up = Vector3.Cross(direction, right)
+    const corner = (center: VertexPosition, side: number, vertical: number) =>
+      Vector3.FromArray(center)
+        .add(right.scale(side))
+        .add(up.scale(vertical))
+        .asArray() as VertexPosition
+    for (const sign of [-1, 1]) {
+      this.quad(
+        corner(start, sign, -1),
+        corner(start, sign, 1),
+        corner(end, sign, 1),
+        corner(end, sign, -1),
+        color,
+        emission,
+        lineShade.side,
+      )
+      this.quad(
+        corner(start, -1, sign),
+        corner(start, 1, sign),
+        corner(end, 1, sign),
+        corner(end, -1, sign),
+        color,
+        emission,
+        sign === 1 ? lineShade.top : lineShade.bottom,
+      )
     }
   }
-  glow(x: number, y: number, z: number, r: number, c: number) {
-    const n = this.p.length / 3
-    for (let i = 0; i < 4; i++) this.point([x, y, z], c, r * (i + 1))
-    this.i.push(n, n + 1, n + 2, n, n + 2, n + 3)
+  // The halo shader divides alpha by the 1-based corner number to recover the radius.
+  glow(x: number, y: number, z: number, radius: number, color: number) {
+    const firstIndex = this.vertexCount
+    for (let corner = 1; corner <= 4; corner++) this.point([x, y, z], color, radius * corner)
+    this.indexQuad(firstIndex)
   }
   mesh(name = 'geo', glow = false) {
-    const m = new Mesh(name, scene),
-      v = new VertexData()
-    v.positions = new Float32Array(this.p)
-    v.indices = this.i
-    v.colors = new Float32Array(this.c)
-    v.applyToMesh(m)
-    m.material = glow ? halo : mat
-    m.hasVertexAlpha = false
-    m.isPickable = false
-    return m
+    const mesh = new Mesh(name, scene),
+      data = new VertexData()
+    data.positions = new Float32Array(this.positions)
+    data.indices = this.indices
+    data.colors = new Float32Array(this.colors)
+    data.applyToMesh(mesh)
+    mesh.material = glow ? halo : surfaceMaterial
+    mesh.hasVertexAlpha = false
+    mesh.isPickable = false
+    return mesh
   }
 }
 const vert = `precision highp float;
@@ -208,7 +365,7 @@ export function renderer(canvas: HTMLCanvasElement) {
   camera.maxZ = 1700
   scene.activeCamera = camera
   function material(glow = false) {
-    const m = new ShaderMaterial(
+    const materialInstance = new ShaderMaterial(
       'alpine',
       scene,
       { vertexSource: vert, fragmentSource: frag },
@@ -219,26 +376,27 @@ export function renderer(canvas: HTMLCanvasElement) {
         needAlphaBlending: glow,
       },
     )
-    m.backFaceCulling = false
+    materialInstance.backFaceCulling = false
     if (glow) {
-      m.alphaMode = Engine.ALPHA_ADD
-      m.disableDepthWrite = true
+      materialInstance.alphaMode = Engine.ALPHA_ADD
+      materialInstance.disableDepthWrite = true
     }
-    return m
+    return materialInstance
   }
-  mat = material()
+  surfaceMaterial = material()
   halo = material(true)
-  const sk = new Geo()
-  sk.box(0, 0, 0, 1600, 1600, 1600, 0, 10)
-  const sky = sk.mesh('sky')
-  function draw(s: Save) {
+  const skyGeometry = new Geo()
+  skyGeometry.box(0, 0, 0, 1600, 1600, 1600, 0, 10)
+  const sky = skyGeometry.mesh('sky')
+  function draw(state: Save) {
     sky.position.copyFrom(camera.position)
-    let day = clamp(0.4 + 0.9 * cos(((s.hour - 12) * PI) / 12))
-    for (let m of [mat, halo])
-      m.setVector3('eye', camera.position)
+    let day = clamp(0.4 + 0.9 * cos(((state.hour - 12) * PI) / 12))
+    for (let materialInstance of [surfaceMaterial, halo])
+      materialInstance
+        .setVector3('eye', camera.position)
         .setFloat('day', day)
-        .setFloat('clock', s.elapsed)
-        .setFloat('mist', [0, 0, 0.45, 0.83, 1][s.weather])
+        .setFloat('clock', state.elapsed)
+        .setFloat('mist', [0, 0, 0.45, 0.83, 1][state.weather])
     scene.render()
   }
   return { engine, scene, camera, draw }
