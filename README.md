@@ -1,0 +1,92 @@
+# Grand Theft Christmas
+
+A desktop first-person holiday heist game set in Frostfall Valley. The ski trails, streets, shops, frozen lake and summit lodge share one continuous coordinate system. Everything runs in the browser, including the simulation, procedural dialogue and save slots.
+
+## Run locally
+
+Use Node 22.12+ and a desktop browser with WebGL 2. Run `npm ci` and `npm run dev -- --host 127.0.0.1`. Open the address printed by Vite. Use the same origin when returning to your game. Changing between localhost and 127.0.0.1, changing ports, or using another browser creates a separate save.
+
+`npm run build` checks TypeScript and produces a static site in `dist/`. Serve that directory from the web root or use `npm run preview`. The character-free title illustration, fonts, snow sounds and engine loops are bundled locally. No external service is needed at runtime.
+
+## Your first run
+
+Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once your heat drops below three canes to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for workshop bolts.
+
+The lift west of the main run goes both ways. The blue park has jumps, the black eastern run starts steep and the purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
+
+## Default controls
+
+| Action | Input |
+| --- | --- |
+| Walk or drive | W A S D |
+| Look | Move mouse or use arrows |
+| Sprint, crouch, jump | Left Shift, C, Space |
+| Use, enter, exit, talk | E |
+| Fit or remove skis, sled | Q, F |
+| Carve, brake, push off | A/D, S, W |
+| Snowmobile throttle, steering, brake | W, A/D, Space |
+| Slow down, then reverse the snowmobile | Hold S |
+| Face forward on skis, sled or snowmobile | Middle mouse |
+| Transfer gifts, return one | G, X |
+| Choose weapon | 1–7 or mouse wheel |
+| Holster or draw last weapon | H |
+| Send Jax to the lair or call him back | J |
+| Fire, aim, reload | Left mouse, right mouse, R |
+| Operations, map, inventory | Tab, M, I |
+| Return to lodge | T |
+| Pause and checkpoints | P or Escape |
+
+Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
+
+Mouse look is independent of ski, sled and snowmobile steering. While holstered, mouse clicks never draw or fire. Press H to draw your last weapon, use 1–7 or the wheel to select one, or choose Draw in Inventory. Once armed, hold right click to aim and left click to fire. If your browser denies mouse capture, move the pointer within the game window.
+
+Change bindings under Controls. Settings include sound effects volume, render quality, sensitivity, field of view and motion effects. The gliding and carving loops respond to speed, terrain, and braking. They fade out on jumps and stop on pause. Checkpoint saves and autosaves have separate localStorage slots. The autosave updates during play, on mission changes and on page exit. Loading a checkpoint replaces the current autosave.
+
+## Jax
+
+Jax follows you on foot and puts on little skis to keep up at speed. Press J or use Inventory to send him to his bed inside the summit lodge. Use the same control to call him back. The game saves your choice. The mint marker on the map shows his location.
+
+## Free ammunition and health
+
+Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. Press T to return to the lodge when safe. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve and restores health at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
+
+The lightning icon counts bolts. Earn them by banking gifts or completing operations, then spend them in the Workshop.
+
+## Weapons and holiday patrols
+
+Scroll through owned weapons in slot order or press a number. The strip shows each weapon’s magazine and reserve. Switching during a reload cancels it. Selecting the same slot keeps the reload going. A quick click during a draw fires when the new weapon is ready.
+
+Firing a shot or assaulting someone starts a one-cane alert. Additional shots alone cannot raise it. The first fatality triggers an armed pursuit. Further kills build toward the next tier, with more weight for officer deaths and incidents seen by patrols. The threshold increases at higher tiers and partial progress resets when a cane drops. A Ribbon Rifle hit is lethal. Snowmobile collisions start dealing damage at 3 m/s. A direct impact at 8 m/s or above is lethal. Characters respawn after 25 seconds.
+
+- **One cane** sends nearby officers to arrest you. They close in without firing.
+- **Two canes** allow patrols to fire when they have a clear shot.
+- **Three canes** bring a faster pursuit and a wider search.
+- **Four and five canes** bring backup and an emergency response. Officers spread out and try to intercept your route.
+
+At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Getting busted returns you to the lodge, ends the current job and costs half your loose gifts.
+
+Patrols with sight of you appear red on the minimap. At every tier, heat stays fixed while any officer can see you. Break sight and leave the amber search area. The HUD shows time until clear, and crouching on foot while hidden speeds up the countdown. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
+
+## Operations
+
+- Complete five different jobs to open Christmas Eve. Repeat a job to improve your time. Stay below three candy canes for an extra bolt.
+- Gold markers track current targets. Use the wheel over the full map to zoom. A map click places a free-roam pin. Operations take navigation priority. The map shows all remaining targets for a multi-target stage.
+- Use the depot's front entrance. Activate its three switches in the order shown in your HUD. Walk or drive through the open doorway to reach freight.
+- For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages.
+- The locker inside HQ restores ammunition and health. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
+- Break line of sight to evade patrols. Crouch to shed heat more quickly. Defeat costs half of the gifts in your sack. Return stored gifts from Inventory or help with Lost and Found to restore cheer.
+
+## Verification
+
+With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `npm test`. The scripts use disposable Playwright browser contexts. The simulation test steps the real game without drawing, checks the trip to HQ, plays the full beginner descent and places the player near other objectives to test their transitions. It also checks skiing and snowmobiling at 30, 60 and 144 Hz, cargo, braking, ramp jumps, landings and camera orientation through steep turns. It also tests damage, sightlines, wanted levels, weapon changes and collisions. The UI test drives the rendered game, checks mouse fire, engine response and the audio mix, switches equipment, changes preferences, starts a job and restores a checkpoint. `npm run views` captures additional locations using temporary save positions. Screenshots are ignored by Git.
+
+## Code guide
+
+- `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure.
+- `src/render.ts`, `src/models.ts` and `src/world.ts` build the batched low-poly meshes, shaders, collision volumes and interactive scenery.
+- `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. `src/cockpit.ts` builds the steering assembly and live dashboard. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.
+- `src/jax.ts` builds and animates the companion and handles following and recall.
+- `src/weapons.ts` handles selection, draw timing and reloads. `src/patrol.ts` handles reports, line of sight, escalation and search behavior.
+- `src/game.ts` runs movement, combat, objectives, patrols, inventory and environmental changes.
+- `src/ui.ts`, `src/main.ts` and `src/style.css` implement the map, HUD, inputs and command console.
+
