@@ -322,6 +322,9 @@ async function checkSnowmobile() {
     (high) => window.motorRates().every((rate, index) => rate < high[index] - 0.1),
     power,
   )
+  await press('e')
+  await page.waitForSelector('.tach', { state: 'hidden' })
+  await shot('coasting')
   await press('p')
   await page.waitForFunction(() => window.mixLevel?.() === 0)
 }

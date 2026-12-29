@@ -1,10 +1,9 @@
 import { clamp, cos, sin, abs, hypot, min, max, ground, type Point } from './valley'
 import { gradient, snowConditions } from './ski'
+import type { Agent } from './world'
 
 type Rider = Point & {
   yaw: number
-  vx: number
-  vz: number
   cargo: number
   throttle: number
   steer: number
@@ -17,6 +16,8 @@ type Rider = Point & {
 const gravity = 9.81
 const machine = {
   massKg: 316,
+  restSpeed: 0.05,
+  restVerticalSpeed: 0.1,
   cargoKg: 18,
   minPowerSpeed: 1,
   powerWatts: 52_000,
@@ -104,6 +105,9 @@ function dissipate(velocity: number, amount: number) {
 
 // X/Z velocity stays in world space as the steering skis, chassis and camera turn.
 export class Snowmobile {
+  readonly touching = new Set<Agent>()
+  vx = 0
+  vz = 0
   throttle = 0
   rev = 0
   steering = 0
@@ -118,6 +122,16 @@ export class Snowmobile {
   private normalLoad = 1
   private brakeTime = 0
   private driveAcceleration = 0
+
+  get speed() {
+    return hypot(this.vx, this.vz)
+  }
+
+  get settled() {
+    return (
+      !this.airborne && this.speed < machine.restSpeed && abs(this.vertical) < machine.restVerticalSpeed
+    )
+  }
 
   private updateControls(rider: Rider, forward: number, dt: number) {
     const reversing = rider.throttle < 0
@@ -185,7 +199,7 @@ export class Snowmobile {
   drive(rider: Rider, dt: number) {
     const mass = machine.massKg + machine.cargoKg * rider.cargo
     const surface = traction[snowConditions(rider.x, rider.z, rider.storm)]
-    let { vx, vz } = rider
+    let { vx, vz } = this
     const forward = sin(rider.yaw) * vx + cos(rider.yaw) * vz
     const speed = hypot(vx, vz)
     const braking = this.updateControls(rider, forward, dt)
@@ -233,7 +247,9 @@ export class Snowmobile {
       handling.maxLean,
     )
     this.lean = smooth(this.lean, targetLean, response.lean, dt)
-    return { vx: vx * drag, vz: vz * drag, yawStep }
+    this.vx = vx * drag
+    this.vz = vz * drag
+    return yawStep
   }
 
   // The spring can push up but cannot pull the machine down over a crest.

@@ -14,12 +14,14 @@ const cueMix: Record<Cue, { clip: Clip; rate: number; gain: number }> = {
   crash: { clip: 'land', rate: 0.69, gain: 1 },
   land: { clip: 'land', rate: 0.94, gain: 0.82 },
 }
+type EngineSound = { rev: number; load: number }
 type Motion = {
   speed: number
   air: number
   scrape: number
   fallen: number
-  engine: { rev: number; load: number } | null
+  engine: EngineSound | null
+  coastingEngine: (EngineSound & { gain: number }) | null
 }
 const pitchVariation = { minimum: 0.94, span: 0.12 }
 const engineMix = {
@@ -97,20 +99,21 @@ export function snowAudio() {
     channel.gain.gain.setTargetAtTime(level, audioContext.currentTime, gainRampSeconds)
     channel.source.playbackRate.setTargetAtTime(rate, audioContext.currentTime, pitchRampSeconds)
   }
-  function mixEngine(engine: Motion['engine']) {
+  function mixEngine(engine: (EngineSound & { gain?: number }) | null) {
     // Blend the two recorded states continuously. Revs follow the clutch
     // and throttle even if the track is coasting, slipping, or off the snow.
     const { idle, power, powerStart, crossfadeWidth } = engineMix
     const rev = engine?.rev ?? 0
+    const gain = engine?.gain ?? 1
     const underPower = clamp((rev - powerStart) / crossfadeWidth)
     set(
       'motor-idle',
-      engine ? idle.gain * (1 - idle.fade * underPower) : 0,
+      engine ? gain * idle.gain * (1 - idle.fade * underPower) : 0,
       idle.pitch + rev * idle.pitchPerRev,
     )
     set(
       'motor-power',
-      engine ? underPower * (power.gain + power.loadGain * engine.load) : 0,
+      engine ? gain * underPower * (power.gain + power.loadGain * engine.load) : 0,
       power.pitch + power.pitchPerRev * rev,
     )
   }
@@ -139,7 +142,7 @@ export function snowAudio() {
 
   function update(state: Save, motion: Motion) {
     if (!audioContext || !active) return
-    mixEngine(motion.engine)
+    mixEngine(motion.engine ?? motion.coastingEngine)
     mixSnow(state, motion)
   }
   function pause() {

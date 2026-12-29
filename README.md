@@ -38,7 +38,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Return to lodge | T |
 | Pause and checkpoints | P or Escape |
 
-Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
+Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Press E while moving to jump off. The snowmobile keeps coasting, even through a jump. It can crash, and hitting someone still raises your wanted level. To park, brake to a stop before you exit. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
 
 Mouse look is independent of ski, sled and snowmobile steering. While holstered, mouse clicks never draw or fire. Press H to draw your last weapon, use 1–7 or the wheel to select one, or choose Draw in Inventory. Once armed, hold right click to aim and left click to fire. If your browser denies mouse capture, move the pointer within the game window.
 

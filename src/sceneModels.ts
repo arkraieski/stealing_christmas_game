@@ -81,10 +81,13 @@ export function createSceneModels(
   let gear: Mesh | undefined
   let hands: Mesh
   const cars = state.cars.map(() => snowmobileModel()),
-    loads = cars.map(() => {
+    loads = cars.map((vehicle) => {
       const geometry = new Geo()
       gift(geometry, 0, 0, 0, 1)
-      return geometry.mesh()
+      const cargo = geometry.mesh()
+      cargo.parent = vehicle
+      cargo.position.set(0, 1, -1)
+      return cargo
     })
 
   const gates = [raceRing(gold), raceRing(0x21dfff)]
@@ -177,15 +180,17 @@ export function createSceneModels(
     }
   }
 
-  function updateWorldModels(goal: Goal | undefined) {
+  function updateWorldModels(
+    goal: Goal | undefined,
+    coasting: WeakMap<Save['cars'][number], Snowmobile>,
+  ) {
     cars.forEach((mesh, index) => {
       const vehicle = state.cars[index]
+      const motion = coasting.get(vehicle)
       mesh.setEnabled(state.ride !== index)
-      mesh.position.set(vehicle.x, ground(vehicle.x, vehicle.z), vehicle.z)
-      mesh.rotation.y = vehicle.yaw
-      const cargo = loads[index]
-      cargo.setEnabled(state.ride !== index && vehicle.load > 0)
-      cargo.position.set(vehicle.x - sin(vehicle.yaw), mesh.position.y + 1, vehicle.z - cos(vehicle.yaw))
+      mesh.position.set(vehicle.x, ground(vehicle.x, vehicle.z) + (motion?.travel ?? 0), vehicle.z)
+      mesh.rotation.set(motion?.pitch ?? 0, vehicle.yaw, -(motion?.lean ?? 0))
+      loads[index].setEnabled(vehicle.load > 0)
     })
     world.chairs.forEach((mesh, index) => {
       const { cableSpeed, spacing, baseZ, centerX, laneOffset, height } = chairlift

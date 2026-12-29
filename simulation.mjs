@@ -13,7 +13,7 @@ try {
   )
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
-    const { fresh, run, ops, surface, Mission, Upgrade, Weapon, Weather } =
+    const { fresh, run, ops, surface, ground, Mission, Upgrade, Weapon, Weather } =
       await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
@@ -77,6 +77,7 @@ try {
     const failedMissions = checkRemainingMissions()
     checkTransport()
     checkSnowmobile()
+    checkDismount()
     checkWeaponSwitching()
     checkHolsterAndArmory()
     checkLineOfSight()
@@ -379,6 +380,76 @@ try {
         throw Error('Ramp flight or suspension failure')
     }
 
+    function checkDismount() {
+      // The same input release must give the same trajectory with or without the rider.
+      const coast = (dismount) => {
+        mount(0, -30, 2)
+        tick(29)
+        game.input('KeyD')
+        tick(5)
+        const vehicle = game.car()
+        game.stop()
+        if (dismount) press('KeyE')
+        tick(10)
+        return vehicle
+      }
+      const ridden = coast(false)
+      const released = coast(true)
+      for (const axis of ['x', 'z', 'yaw']) checkMotion('Released ' + axis, released[axis], ridden[axis])
+      if (game.car() || game.status.speed || released.load !== 2) throw Error('Dismount state or cargo')
+
+      mount(0, -30)
+      tick(31)
+      const rolling = game.car()
+      const releaseSpeed = game.status.speed
+      press('KeyE')
+      const releaseVolume = game.status.coastingEngine?.gain
+      tick(2)
+      if (!(game.status.coastingEngine?.gain < releaseVolume))
+        throw Error('Coasting engine did not fade')
+      press('KeyE')
+      if (game.car() !== rolling || game.status.speed < releaseSpeed * 0.9)
+        throw Error('Lost speed on remount')
+      press('KeyE')
+      game.deliver(0)
+      const bay = rolling.z
+      tick(10)
+      if (game.status.speed || rolling.z !== bay) throw Error('Garage retained old velocity')
+
+      // Drive west toward the lodge side wall, then dismount several metres before impact.
+      mount(30, -325, 1, -Math.PI / 2)
+      tick(48)
+      const runaway = game.car()
+      const exitX = runaway.x
+      press('KeyE')
+      tick(24)
+      if (runaway.hp >= 100 || runaway.x < 11.8 || runaway.x >= exitX - 2 || player.hp !== 100)
+        throw Error('Unoccupied crash ' + JSON.stringify({ runaway, exitX, hp: player.hp }))
+      const stopped = runaway.x
+      tick(20)
+      checkMotion('Resting after wall impact', runaway.x, stopped)
+      if (game.status.coastingEngine) throw Error('Stopped machine kept its engine running')
+
+      mount(run(1, -225), -241)
+      for (let frame = 0; frame < 480 && game.status.air < 1; frame++) game.frame(1 / 120)
+      const jumping = game.car()
+      const takeoff = jumping.z
+      if (!game.status.air) throw Error('Missed test jump')
+      press('KeyE')
+      tick()
+      const model = render.scene.getMeshByName('snowmobile')
+      if (
+        !model.isEnabled() ||
+        model.position.y <= ground(jumping.x, jumping.z) + 0.5 ||
+        jumping.z <= takeoff
+      )
+        throw Error('Released machine snapped to ground')
+      tick(24)
+      if (Math.abs(model.position.y - ground(jumping.x, jumping.z)) > 0.3)
+        throw Error('Released machine did not land')
+      console.log('Passed riderless coast, steering, remount, garage, wall and jump checks')
+    }
+
     function checkWeaponSwitching() {
       // Switching honours number order regardless of pickup order.
       game.stop()
@@ -666,6 +737,19 @@ try {
       Object.assign(victim, { x: 0, z: -28, hp: 2, down: 0, panic: 0 })
       tick(14)
       if (victim.hp !== 1 || victim.down > 0 || player.heat !== 1) throw Error('Low-speed impact')
+      game.patrols.clear()
+      mount(0, -30)
+      tick(32)
+      const runaway = game.car()
+      const exitZ = runaway.z
+      press('KeyE')
+      Object.assign(victim, { x: runaway.x, z: exitZ + 5, hp: 2, down: 0, panic: 0 })
+      tick(9)
+      if (victim.down <= 0 || player.heat !== 2 || player.search.reason !== 'Vehicular manslaughter')
+        throw Error('Unoccupied snowmobile contact')
+      tick(4)
+      if (player.heat !== 2 || player.hp !== 100 || game.status.speed || runaway.z <= exitZ + 5)
+        throw Error('Double impact or player still attached to released machine')
       for (let z = -300; z < -46; z++)
         if (surface(92 + 49 * Math.sin((z + 42) * 0.037), z) === 'Road')
           throw Error('Road across mountain')

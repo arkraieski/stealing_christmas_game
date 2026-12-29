@@ -128,6 +128,10 @@ const view = {
   maxSpeedDegrees: 10,
   degreesPerSpeed: 0.39,
 }
+type Ride = Save['cars'][number]
+type Velocity = { vx: number; vz: number }
+const dismount = { distance: 2.47, clearance: 0.45, directions: 8 }
+const vehicleAudio = { audibleRange: 55, coastFadeSpeed: 4, bumpSpeed: 3 }
 const impactRules = {
   halfLength: 1.62,
   halfWidth: 0.88,
@@ -218,6 +222,8 @@ export function createGame(
     rand = Math.random
   const weapons = new Weapons(state)
   const patrols = new Patrol(state, people, walls, blocked)
+  // A dismount transfers the whole suspension and drivetrain to the world model.
+  const coasting = new WeakMap<Ride, Snowmobile>()
   let motor = new Snowmobile()
   let speed = 0,
     vx = 0,
@@ -289,7 +295,6 @@ export function createGame(
     aim = fire = weapons.pendingShot = false
   }
   function still() {
-    touching.clear()
     motor = new Snowmobile()
     speed = vx = vz = vy = air = roll = bank = fallen = scrape = turn = stride = viewSpeed = 0
     stop()
@@ -308,16 +313,31 @@ export function createGame(
   function leave() {
     const vehicle = car()
     if (!vehicle) return true
-    for (let direction = 0; direction < 8; direction++) {
-      let x = state.x + 2.47 * cos((direction * PI) / 4),
-        z = state.z + 2.47 * sin((direction * PI) / 4)
-      if (!blocked(x, z, 0.45)) {
-        const { yaw, pitch } = state
-        spawn({ x, z })
-        state.yaw = yaw
-        state.pitch = pitch
-        return true
+    // Prefer either side of the actual path, including while reversing or sliding.
+    const travelHeading = motor.speed ? Math.atan2(motor.vx, motor.vz) : vehicle.yaw
+    for (let direction = 0; direction < dismount.directions; direction++) {
+      const side = direction % 2 === 0 ? 1 : -1
+      const angle = travelHeading + Math.floor(direction / 2) * ((2 * PI) / dismount.directions)
+      const x = state.x + side * dismount.distance * cos(angle)
+      const z = state.z - side * dismount.distance * sin(angle)
+      if (blocked(x, z, dismount.clearance, ground(x, z))) continue
+      if (
+        state.cars.some((parked) => dist(parked, { x, z }) < movement.parkedRadius + dismount.clearance)
+      )
+        continue
+
+      const { yaw, pitch } = state
+      const height = bodyHeight()
+      const released = motor
+      if (!released.settled) coasting.set(vehicle, released)
+      spawn({ x, z })
+      state.yaw = yaw
+      state.pitch = pitch
+      if (released.airborne) {
+        air = max(0, height - ground(x, z))
+        vy = released.vertical
       }
+      return true
     }
     toast('Move to an open spot first')
     return false
@@ -403,6 +423,7 @@ export function createGame(
     if (id === Mission.SleighRide || id === Mission.IceBreaker) {
       spawn(id === Mission.SleighRide ? { x: 27, z: -24 } : { x: -107, z: 126 })
       const missionVehicle = state.cars[missionRideIndex]
+      coasting.delete(missionVehicle)
       Object.assign(missionVehicle, { x: state.x, z: state.z, hp: 100, yaw: 0 })
       enter(missionRideIndex)
     }
@@ -532,6 +553,7 @@ export function createGame(
         return false
       }
     }
+    coasting.delete(vehicle)
     Object.assign(vehicle, { x, z, yaw: hill ? 0 : PI, hp: 100 })
     enter(vehicleIndex)
     return true
@@ -544,6 +566,14 @@ export function createGame(
       return
     }
     still()
+    const rolling = coasting.get(vehicle)
+    if (rolling) {
+      coasting.delete(vehicle)
+      motor = rolling
+      vx = motor.vx
+      vz = motor.vz
+      speed = motor.speed
+    }
     state.ride = vehicleIndex
     state.x = vehicle.x
     state.z = vehicle.z
@@ -810,7 +840,6 @@ export function createGame(
     if (key === 'Interact') near()?.act()
     if (key === 'Deposit') deposit()
   }
-  type Ride = Save['cars'][number]
   function rideLift(dt: number) {
     const { riderSpeed, centerX, laneOffset, topZ, baseZ, exitOffset } = chairlift
     state.z -= transit * dt * riderSpeed
@@ -819,28 +848,6 @@ export function createGame(
       spawn({ x: state.x + exitOffset, z: transit === 1 ? topZ + exitOffset : baseZ - exitOffset })
       toast('Lift arrival')
     }
-  }
-  function drive(ride: Ride, forwardInput: number, strafeInput: number, dt: number) {
-    const step = motor.drive(
-      {
-        x: state.x,
-        z: state.z,
-        yaw: ride.yaw,
-        vx,
-        vz,
-        cargo: ride.load,
-        throttle: forwardInput,
-        steer: strafeInput,
-        brake: pressed('Jump'),
-        storm: state.weather === Weather.Blizzard,
-      },
-      dt,
-    )
-    vx = step.vx
-    vz = step.vz
-    ride.yaw += step.yawStep
-    state.yaw += step.yawStep
-    scrape = motor.slip
   }
   function slideDownhill(forwardInput: number, strafeInput: number, dt: number) {
     const sledding = state.mode === 'Sled'
@@ -903,54 +910,86 @@ export function createGame(
     vx += ((sin(state.yaw) * forwardInput + cos(state.yaw) * strafeInput) * walkSpeed - vx) * response
     vz += ((cos(state.yaw) * forwardInput - sin(state.yaw) * strafeInput) * walkSpeed - vz) * response
   }
-  function moveHorizontally(radius: number, dt: number) {
-    const dx = vx * dt,
-      dz = vz * dt
+  function moveHorizontally(
+    position: Save | Ride,
+    velocity: Velocity,
+    radius: number,
+    height: number,
+    dt: number,
+  ) {
+    const dx = velocity.vx * dt
+    const dz = velocity.vz * dt
     let impact = 0
+    // Check the leading end of the chassis as well as its centre. Reversing
+    // changes the probe end so the track can back away from a wall.
+    const forwardX = position === state ? 0 : sin(position.yaw)
+    const forwardZ = position === state ? 0 : cos(position.yaw)
+    const probe = Math.sign(dx * forwardX + dz * forwardZ) * (impactRules.halfLength - radius)
     const blockedMove = (x: number, z: number) =>
-      blocked(x, z, radius) ||
+      blocked(x, z, radius, height) ||
+      (probe !== 0 && blocked(x + forwardX * probe, z + forwardZ * probe, radius, height)) ||
       state.cars.some(
-        (vehicle, index) =>
-          state.ride !== index &&
-          hypot(vehicle.x - x, vehicle.z - z) < movement.parkedRadius + radius &&
-          hypot(vehicle.x - x, vehicle.z - z) < dist(state, vehicle),
+        (other) =>
+          other !== position &&
+          hypot(other.x - x, other.z - z) < movement.parkedRadius + radius &&
+          hypot(other.x - x, other.z - z) < dist(position, other),
       )
-    if (!blockedMove(state.x + dx, state.z)) state.x += dx
+    if (!blockedMove(position.x + dx, position.z)) position.x += dx
     else {
-      impact = abs(vx)
-      vx = 0
+      impact = abs(velocity.vx)
+      velocity.vx = 0
     }
-    if (!blockedMove(state.x, state.z + dz)) state.z += dz
+    if (!blockedMove(position.x, position.z + dz)) position.z += dz
     else {
-      impact = max(impact, abs(vz))
-      vz = 0
+      impact = max(impact, abs(velocity.vz))
+      velocity.vz = 0
     }
-
     return impact
   }
 
-  function updateSuspension(ride: Ride, priorGround: number, nextGround: number, dt: number) {
-    const landing = motor.suspend(state.x, state.z, ride.yaw, priorGround, nextGround, dt)
-    air = motor.airborne ? max(movement.airborneGap, motor.travel) : 0
+  function vehicleVolume(ride: Ride) {
+    return clamp(1 - dist(ride, state) / vehicleAudio.audibleRange)
+  }
+
+  // Reuse the engine loops for the loudest nearby machine once the rider is on foot.
+  function coastingEngine() {
+    let loudest = null
+    for (const ride of state.cars) {
+      const motion = coasting.get(ride)
+      if (!motion || !ride.hp) continue
+      const gain = vehicleVolume(ride) ** 2 * clamp(motion.speed / vehicleAudio.coastFadeSpeed)
+      if (gain > (loudest?.gain ?? 0)) loudest = { rev: motion.rev, load: abs(motion.throttle), gain }
+    }
+    return loudest
+  }
+
+  function snowmobileEffects(
+    ride: Ride,
+    motion: Snowmobile,
+    landing: number,
+    speed: number,
+    dt: number,
+  ) {
+    const volume = vehicleVolume(ride)
+    if (!volume) return
     if (landing > landingRules.motorThreshold) {
-      sound('land', clamp(landing / landingRules.motorVolumeSpeed, 0.28, 1))
-      shake = min(landingRules.maxMotorShake, landing * landingRules.motorShake)
-      burst(new Vector3(state.x + sin(ride.yaw), nextGround + 0.13, state.z + cos(ride.yaw)), 6)
+      sound('land', volume * clamp(landing / landingRules.motorVolumeSpeed, 0.28, 1))
+      if (ride === car()) shake = min(landingRules.maxMotorShake, landing * landingRules.motorShake)
+      const height = ground(ride.x, ride.z) + 0.13
+      burst(new Vector3(ride.x + sin(ride.yaw), height, ride.z + cos(ride.yaw)), 6)
     }
     if (
-      !air &&
+      !motion.airborne &&
       speed > spray.motor.minSpeed &&
-      rand() < dt * (spray.motor.rate + scrape * spray.motor.scrapeRate)
+      rand() < dt * (spray.motor.rate + motion.slip * spray.motor.scrapeRate)
     ) {
-      const side = motor.steering > 0 ? -1 : 1
+      const side = motion.steering > 0 ? -1 : 1
       const sprayX =
-        state.x + spray.motor.forward * sin(ride.yaw) + side * spray.motor.side * cos(ride.yaw)
+        ride.x + spray.motor.forward * sin(ride.yaw) + side * spray.motor.side * cos(ride.yaw)
       const sprayZ =
-        state.z + spray.motor.forward * cos(ride.yaw) - side * spray.motor.side * sin(ride.yaw)
+        ride.z + spray.motor.forward * cos(ride.yaw) - side * spray.motor.side * sin(ride.yaw)
       burst(new Vector3(sprayX, ground(sprayX, sprayZ) + spray.motor.height, sprayZ), 2)
     }
-
-    return landing > landingRules.hardSpeed ? landing * landingRules.motorImpact : 0
   }
 
   function updateJump(fromZ: number, priorGround: number, nextGround: number, dt: number) {
@@ -995,55 +1034,114 @@ export function createGame(
       }
     } else stride = 0
   }
-  function crash(impact: number, ride: Ride | undefined) {
-    shake = movement.crashShake
-    sound('crash')
-    if (ride) {
-      ride.hp = max(0, ride.hp - round(impact * movement.hullDamage))
-      vx *= movement.crashRetention
-      vz *= movement.crashRetention
-      if (!ride.hp) {
-        leave()
-        toast('Wrecked · E to repair')
-      }
-    } else if (ski(state)) {
-      fallen = movement.wipeoutSeconds
-      vx = vz = speed = turn = scrape = 0
-      toast('Wipeout!')
+  function moveSnowmobile(ride: Ride, motion: Snowmobile, dt: number) {
+    const driven = ride === car()
+    if (driven) {
+      ride.x = state.x
+      ride.z = state.z
     }
-    hurt(round(impact * movement.playerDamage))
+    const yawStep = motion.drive(
+      {
+        x: ride.x,
+        z: ride.z,
+        yaw: ride.yaw,
+        cargo: ride.load,
+        throttle: driven ? +pressed('Forward') - +pressed('Back') : 0,
+        steer: driven ? +pressed('Right') - +pressed('Left') : 0,
+        brake: driven && pressed('Jump'),
+        storm: state.weather === Weather.Blizzard,
+      },
+      dt,
+    )
+    ride.yaw += yawStep
+    const priorGround = ground(ride.x, ride.z)
+    const height = priorGround + (motion.airborne ? motion.travel : 0)
+    const approachSpeed = motion.speed
+    const wallImpact = moveHorizontally(ride, motion, movement.rideRadius, height, dt)
+    const nextGround = ground(ride.x, ride.z)
+    const landing = motion.suspend(ride.x, ride.z, ride.yaw, priorGround, nextGround, dt)
+    if (driven) {
+      state.x = ride.x
+      state.z = ride.z
+      state.yaw += yawStep
+      scrape = motion.slip
+      air = motion.airborne ? max(movement.airborneGap, motion.travel) : 0
+    }
+    snowmobileEffects(ride, motion, landing, approachSpeed, dt)
+
+    const landingImpact = landing > landingRules.hardSpeed ? landing * landingRules.motorImpact : 0
+    const impact = max(wallImpact, landingImpact)
+    if (impact > movement.crashThreshold) {
+      sound('crash', vehicleVolume(ride))
+      ride.hp = max(0, ride.hp - round(impact * movement.hullDamage))
+      motion.vx *= movement.crashRetention
+      motion.vz *= movement.crashRetention
+      if (driven) {
+        shake = movement.crashShake
+        if (!ride.hp) {
+          leave()
+          toast('Wrecked · E to repair')
+        }
+        hurt(round(impact * movement.playerDamage))
+        if (!car()) return
+      }
+    } else if (wallImpact > vehicleAudio.bumpSpeed) {
+      sound('crash', vehicleVolume(ride) * (wallImpact / movement.crashThreshold))
+    }
+    snowmobileContacts(ride, motion)
+    if (driven) {
+      vx = motion.vx
+      vz = motion.vz
+      speed = motion.speed
+    }
   }
 
-  function move(dt: number) {
-    if (transit) return rideLift(dt)
+  function coastSnowmobiles(dt: number) {
+    for (const ride of state.cars) {
+      const motion = coasting.get(ride)
+      if (!motion) continue
+      moveSnowmobile(ride, motion, dt)
+      if (motion.settled) coasting.delete(ride)
+    }
+  }
+
+  function moveOnFoot(dt: number) {
     const forwardInput = +pressed('Forward') - +pressed('Back')
     const strafeInput = +pressed('Right') - +pressed('Left')
-    const ride = car()
     if (fallen > 0) {
       vx = vz = 0
       fallen = max(0, fallen - dt)
-    } else if (ride) drive(ride, forwardInput, strafeInput, dt)
-    else if (ski(state)) slideDownhill(forwardInput, strafeInput, dt)
+    } else if (ski(state)) slideDownhill(forwardInput, strafeInput, dt)
     else walk(forwardInput, strafeInput, dt)
 
-    // Spray uses the speed before collision. Footsteps and banking use the resolved speed.
-    speed = hypot(vx, vz)
     const fromZ = state.z
     const priorGround = ground(state.x, state.z)
-    const wallImpact = moveHorizontally(ride ? movement.rideRadius : movement.bodyRadius, dt)
-    const nextGround = ground(state.x, state.z)
-    const landingImpact = ride
-      ? updateSuspension(ride, priorGround, nextGround, dt)
-      : updateJump(fromZ, priorGround, nextGround, dt)
+    const velocity = { vx, vz }
+    const wallImpact = moveHorizontally(state, velocity, movement.bodyRadius, priorGround + air, dt)
+    vx = velocity.vx
+    vz = velocity.vz
+    const landingImpact = updateJump(fromZ, priorGround, ground(state.x, state.z), dt)
     speed = hypot(vx, vz)
     updateFootsteps(dt)
     const impact = max(wallImpact, landingImpact)
-    if (impact > movement.crashThreshold) crash(impact, ride)
-    if (ride && car()) {
-      ride.x = state.x
-      ride.z = state.z
-      snowmobileContacts(ride.yaw)
+    if (impact > movement.crashThreshold) {
+      shake = movement.crashShake
+      sound('crash')
+      if (ski(state)) {
+        fallen = movement.wipeoutSeconds
+        vx = vz = speed = turn = scrape = 0
+        toast('Wipeout!')
+      }
+      hurt(round(impact * movement.playerDamage))
     }
+  }
+
+  function move(dt: number) {
+    coastSnowmobiles(dt)
+    if (transit) return rideLift(dt)
+    const ride = car()
+    if (ride) moveSnowmobile(ride, motor, dt)
+    else moveOnFoot(dt)
     const lean = ski(state)
       ? turn * clamp(speed / movement.skiBankSpeed)
       : ride
@@ -1096,16 +1194,17 @@ export function createGame(
     if (agent.kind === 'Patrol') state.credits++
     burst(agent.mesh.position.add(new Vector3(0, 1, 0)), 14)
   }
-  const touching = new Set<Agent>()
-  function snowmobileContacts(yaw: number) {
+  function snowmobileContacts(ride: Ride, motion: Snowmobile) {
     // At 120 Hz the chassis travels less than half a metre per step.
-    // Count a contact once, until the rider and pedestrian separate.
-    const forwardX = sin(yaw),
-      forwardZ = cos(yaw),
-      y = bodyHeight()
+    // Count a contact once, until the chassis and pedestrian separate.
+    const { touching } = motion
+    const forwardX = sin(ride.yaw)
+    const forwardZ = cos(ride.yaw)
+    const y = ground(ride.x, ride.z) + motion.travel
+    let speed = motion.speed
     for (const agent of people) {
-      const dx = agent.x - state.x,
-        dz = agent.z - state.z
+      const dx = agent.x - ride.x,
+        dz = agent.z - ride.z
       const along = dx * forwardX + dz * forwardZ,
         side = dx * forwardZ - dz * forwardX
       if (
@@ -1118,15 +1217,16 @@ export function createGame(
         touching.delete(agent)
         continue
       }
-      if (speed < impactRules.injurySpeed || touching.has(agent) || dx * vx + dz * vz < 0) continue
+      if (speed < impactRules.injurySpeed || touching.has(agent) || dx * motion.vx + dz * motion.vz < 0)
+        continue
       touching.add(agent)
       const lethal = speed >= impactRules.lethalSpeed
       harm(agent, lethal ? 2 : 1, vehicleImpact)
-      vx *= impactRules.retainedSpeed
-      vz *= impactRules.retainedSpeed
-      speed = hypot(vx, vz)
-      shake = 0.14
-      sound('impact', clamp(speed / 14, 0.34, 1))
+      motion.vx *= impactRules.retainedSpeed
+      motion.vz *= impactRules.retainedSpeed
+      speed = motion.speed
+      if (ride === car()) shake = 0.14
+      sound('impact', vehicleVolume(ride) * clamp(speed / 14, 0.34, 1))
       burst(new Vector3(agent.x, y + 0.65, agent.z), 8)
     }
   }
@@ -1400,7 +1500,7 @@ export function createGame(
   function visuals(dt: number) {
     const bob = updateCamera(dt)
     models.updateViewModel({ bob, heading, roll, zoomMix, reach, recoil, motor, sliding: ski(state) })
-    models.updateWorldModels(goals()[0])
+    models.updateWorldModels(goals()[0], coasting)
   }
 
   function updateObjectives(dt: number) {
@@ -1539,6 +1639,9 @@ export function createGame(
         fallen,
         scrape,
         heading: car()?.yaw ?? heading,
+        get coastingEngine() {
+          return coastingEngine()
+        },
         engine: car()
           ? {
               rev: motor.rev,
