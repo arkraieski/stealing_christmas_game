@@ -15,6 +15,7 @@ import {
   positions,
   holstered,
   reserveMagazines,
+  scopeMagnification,
   pt,
   clamp,
   ground,
@@ -154,6 +155,7 @@ const ballistics = {
   rayStep: 0.2,
   shotgunRange: 24,
   rifleRange: 100,
+  northStarRange: 400,
   shotgunRadius: 2,
   muzzleOffset: 0.6,
   lifetime: 4,
@@ -203,6 +205,12 @@ export function read(slot = 'auto'): Save | null {
     let val = localStorage.getItem(saveKey + slot)
     if (val) {
       const state: Save = { ...fresh(), ...JSON.parse(val) }
+      // New slots inherit their starting supply without refilling legacy slots.
+      guns.forEach((gun, slot) => {
+        state.ammo[slot] ??= gun.clip
+        state.reserve[slot] ??= gun.clip * reserveMagazines
+        if (state.up.includes(Upgrade.Arsenal) && !state.owned.includes(slot)) state.owned.push(slot)
+      })
       // Older saves tracked taken gifts without recording when they were picked up.
       for (const id of state.found)
         if (id.startsWith('gift')) state.giftRespawns[id] ??= state.elapsed + giftRespawnSeconds
@@ -262,7 +270,6 @@ export function createGame(
     fatalHit = 0,
     flash = 0,
     reach = 0,
-    aim = false,
     fire = false,
     stride = 0,
     scrape = 0,
@@ -271,6 +278,7 @@ export function createGame(
     heading = state.heading ?? state.yaw,
     remainder = 0,
     zoomMix = 0,
+    scoped = false,
     previousX = state.x,
     previousZ = state.z,
     previousY = ground(state.x, state.z),
@@ -314,7 +322,9 @@ export function createGame(
   }
   function stop() {
     keys.clear()
-    aim = fire = weapons.pendingShot = false
+    weapons.aiming = fire = weapons.pendingShot = false
+    scoped = false
+    zoomMix = 0
   }
   function still() {
     motor = new Snowmobile()
@@ -721,7 +731,7 @@ export function createGame(
     } else if (thing.id === 'stash') deposit()
     else if (thing.id === 'locker') {
       const added = weapons.resupply()
-      aim = fire = false
+      weapons.aiming = fire = false
       toast(added ? 'Armory · +' + added + ' rounds · Free' : 'Armory · Ammo already full')
       save()
     } else if (thing.kind === 'facility')
@@ -922,7 +932,7 @@ export function createGame(
   }
   function equip(slot: number) {
     weapons.select(slot)
-    if (state.weapon < 0) aim = fire = false
+    if (state.weapon < 0) fire = false
   }
   function input(code: string) {
     if (code === 'Escape') {
@@ -942,7 +952,7 @@ export function createGame(
       }
       return
     }
-    if (!key && /^Digit[1-7]$/.test(code)) equip(+code.slice(5) - 1)
+    if (!key && /^Digit[1-9]$/.test(code)) equip(+code.slice(5) - 1)
     if (key === 'Skis') mode('Skis')
     if (key === 'Sled') mode('Sled')
     if (key === 'Recall') recall()
@@ -1447,7 +1457,11 @@ export function createGame(
       return
     }
     const shotgun = slot === Weapon.ChimneyShotgun
-    const range = shotgun ? ballistics.shotgunRange : ballistics.rifleRange
+    const range = shotgun
+      ? ballistics.shotgunRange
+      : slot === Weapon.NorthStar
+        ? ballistics.northStarRange
+        : ballistics.rifleRange
     const step = direction.scale(ballistics.rayStep)
     for (let sample = 0; sample < range / ballistics.rayStep; sample++) {
       origin.addInPlace(step)
@@ -1628,22 +1642,24 @@ export function createGame(
       state.yaw,
       roll,
     )
-    const zoom = aim && state.weapon >= 0 && !weapons.swapping && !weapons.reload
+    const zoom = weapons.aiming && state.weapon >= 0 && !weapons.swapping && !weapons.reload
     zoomMix += ((zoom ? 1 : 0) - zoomMix) * (quiet ? 1 : 1 - Math.exp(-view.zoomResponse * dt))
-    camera.fov =
-      ((settings.fov -
-        zoomMix * view.zoomDegrees +
-        (!quiet && settings.speedFov
-          ? min(view.maxSpeedDegrees, viewSpeed * view.degreesPerSpeed)
-          : 0)) *
-        PI) /
-      180
+    const speedBoost = !quiet && settings.speedFov
+      ? min(view.maxSpeedDegrees, viewSpeed * view.degreesPerSpeed)
+      : 0
+    const baseFov = ((settings.fov + speedBoost) * PI) / 180
+    const northStar = state.weapon === Weapon.NorthStar
+    const targetFov = northStar
+      ? 2 * Math.atan(Math.tan(baseFov / 2) / scopeMagnification)
+      : baseFov - (view.zoomDegrees * PI) / 180
+    camera.fov = baseFov + (targetFov - baseFov) * zoomMix
+    scoped = northStar && zoom
 
     return bob
   }
   function visuals(dt: number) {
     const bob = updateCamera(dt)
-    models.updateViewModel({ bob, heading, roll, zoomMix, reach, recoil, motor, sliding: ski(state) })
+    models.updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding: ski(state) })
     models.updateWorldModels(goals()[0], coasting, patrols.sleds)
   }
 
@@ -1772,6 +1788,7 @@ export function createGame(
         hit,
         fatalHit,
         reload: weapons.reload,
+        scoped,
         preview: weapons.preview,
         lockedSlot: weapons.locked,
         switching: weapons.swapping,
@@ -1798,8 +1815,8 @@ export function createGame(
       }
     },
     mouse(x: number, y: number) {
-      const radians = (pixels: number) =>
-        pixels * mouseLook.radiansPerPixel * state.settings.sensitivity * (aim ? mouseLook.aimScale : 1)
+      const scale = scoped ? 1 / scopeMagnification : weapons.aiming ? mouseLook.aimScale : 1
+      const radians = (pixels: number) => pixels * mouseLook.radiansPerPixel * state.settings.sensitivity * scale
       state.yaw += radians(x)
       state.pitch = clamp(state.pitch + radians(y), -mouseLook.maxPitch, mouseLook.maxPitch)
     },
@@ -1811,7 +1828,7 @@ export function createGame(
       }
       if (car() || transit) return
       if (state.weapon < 0 && (button === 0 || button === 2)) {
-        if (down) toast('Holstered · Use 1–7 or the wheel to draw a weapon')
+        if (down) toast('Holstered · Use 1–8 or the wheel to draw a weapon')
         return
       }
       if (button === 0) {
@@ -1830,7 +1847,7 @@ export function createGame(
         state.yaw = heading
         state.pitch = 0.22
       }
-      if (button === 2) aim = down
+      if (button === 2) weapons.aimButton(down)
     },
     wheel(delta: number, time = performance.now(), momentum?: boolean) {
       weapons.wheel(delta, time, momentum)

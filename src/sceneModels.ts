@@ -27,6 +27,7 @@ type Pose = {
   heading: number
   roll: number
   zoomMix: number
+  scoped: boolean
   reach: number
   recoil: number
   motor: Snowmobile
@@ -37,6 +38,8 @@ const cheerPerLayer = 25
 const handMotion = {
   referenceScale: 0.8,
   zoomShift: 0.14,
+  telescopeOffset: 0.075,
+  telescopeDrop: 0.065,
   switchShift: 0.095,
   bob: 0.36,
   reloadRate: 2.55,
@@ -125,7 +128,7 @@ export function createSceneModels(
     world.vaultDoor.setEnabled(!hasUpgrade(Upgrade.VaultAnnex))
   }
 
-  function updateViewModel({ bob, heading, roll, zoomMix, reach, recoil, motor, sliding }: Pose) {
+  function updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding }: Pose) {
     const ride = state.cars[state.ride]
     const carrying = state.bag > 0 || state.job?.id === Mission.DownhillDash
     const goldCuffs = hasUpgrade(Upgrade.GoldCuffs)
@@ -144,8 +147,10 @@ export function createSceneModels(
       hands = viewModel(state.mode, shown, carrying, goldCuffs)
       if (!ride) hands.parent = camera
     }
+    hands.isVisible = !scoped
     const scale = Math.tan(camera.fov * 0.5) / handMotion.referenceScale
     if (gear) {
+      gear.isVisible = !scoped
       // The skis point along the run even while the player looks over a shoulder.
       gear.rotation.y = wrap(heading - state.yaw)
       gear.rotation.x = clamp(0.22 - state.pitch, -1.2, 1.4)
@@ -166,6 +171,10 @@ export function createSceneModels(
         drop * handMotion.switchDrop * scale,
       (shown >= 0 ? 0.12 : 0) + reach * handMotion.reachDistance - recoil * handMotion.recoilDistance,
     )
+    if (shown === Weapon.NorthStar) {
+      hands.position.x += handMotion.telescopeOffset * scale
+      hands.position.y -= handMotion.telescopeDrop * scale
+    }
     hands.rotation.x = -recoil * handMotion.recoilPitch + drop * handMotion.switchPitch
     hands.rotation.z =
       Math.sin(reload * handMotion.reloadRate) * handMotion.reloadTilt - drop * handMotion.switchTilt

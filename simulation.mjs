@@ -13,8 +13,10 @@ try {
   )
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
-    const { fresh, run, ops, surface, ground, pt, Mission, Upgrade, Weapon, Weather } =
-      await import('/src/valley.ts')
+    const {
+      fresh, run, ops, surface, ground, pt, Mission, Upgrade, Weapon, Weather,
+      guns, scopeMagnification, reserveMagazines,
+    } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
     const { createGame, read, giftRespawnSeconds, snowmobileReturnSeconds, theft } =
@@ -98,6 +100,7 @@ try {
     checkCouriersAndEscape()
     checkParking()
     checkPatrolSnowmobiles()
+    checkNorthStar()
     return { failedMissions, completedDescent }
 
     function checkPatrolSnowmobiles() {
@@ -1271,9 +1274,89 @@ try {
       console.log('Passed full cheer to zero, victory and continued play')
     }
 
+    function checkNorthStar() {
+      stageQuietTown()
+      const slot = Weapon.NorthStar
+      press('Digit8')
+      tick()
+      if (game.status.lockedSlot !== slot || player.weapon !== -1) throw Error('North Star lock')
+      const pickup = world.things.find((thing) => thing.id === 'gun' + slot)
+      Object.assign(player, { x: pickup.x, z: pickup.z, pitch: 0 })
+      tick()
+      press('KeyE')
+      tick()
+      if (!player.owned.includes(slot) || player.weapon !== -1 || pickup.mesh.isEnabled())
+        throw Error('North Star pickup should leave hands empty')
+      press('Digit8')
+      tick(8)
+      const normal = game.status.fov
+      const hands = render.scene.meshes.find((mesh) => mesh.name === 'hands')
+      if (player.weapon !== slot || !hands.isVisible) throw Error('Draw slot eight')
+      game.button(2, true)
+      tick(12)
+      const magnification = Math.tan(normal / 2) / Math.tan(game.status.fov / 2)
+      if (!game.status.scoped || hands.isVisible || Math.abs(magnification - scopeMagnification) > 0.01)
+        throw Error('Scope magnification')
+      game.button(0, true)
+      tick(8)
+      game.button(0, false)
+      if (player.ammo[slot] !== guns[slot].clip - 1 || !player.heat) throw Error('North Star cadence')
+      press('KeyR')
+      tick()
+      if (game.status.scoped || !hands.isVisible) throw Error('Scope during reload')
+      tick(28)
+      if (!game.status.scoped || player.ammo[slot] !== guns[slot].clip) throw Error('Resume scope')
+      press('Digit1')
+      tick(8)
+      if (game.status.scoped || game.status.fov <= normal / 2) throw Error('Scope stuck after switching')
+      game.button(2, false)
+      tick(12)
+      if (Math.abs(normal - game.status.fov) > 0.001) throw Error('FOV after scope')
+      const rightClick = () => {
+        game.button(2, true)
+        game.button(2, false)
+        tick(12)
+      }
+      player.settings.aimMode = 'toggle'
+      rightClick()
+      if (game.status.fov >= normal) throw Error('Toggle aim did not hold on mouseup')
+      rightClick()
+      if (Math.abs(normal - game.status.fov) > 0.001) throw Error('Second click did not cancel aim')
+      rightClick()
+      press('Digit8')
+      tick(8)
+      if (game.status.scoped) throw Error('Toggle leaked across a slot change')
+      rightClick()
+      if (!game.status.scoped) throw Error('Scope toggle')
+      press('Digit7')
+      tick()
+      if (!game.status.scoped) throw Error('Locked slot cancelled aim')
+      game.wheel(100, 5000, false)
+      tick(12)
+      if (player.weapon !== 0 || Math.abs(normal - game.status.fov) > 0.001) throw Error('Wheel kept aim')
+      press('Digit8')
+      tick(8)
+      rightClick()
+      game.stop()
+      tick()
+      if (game.status.scoped) throw Error('Menu kept aim')
+      rightClick()
+      press('KeyH')
+      rightClick()
+      press('KeyH')
+      tick(8)
+      if (game.status.scoped) throw Error('Aim survived holstering')
+      console.log('Passed North Star pickup, hold and toggle aim, reload and switching')
+    }
+
     function checkLegacySave() {
       const oldSave = { ...fresh(), heat: 1.2, mode: 'Drive', ride: 3 }
       oldSave.cars[3] = { ...oldSave.cars[3], type: 3, load: 7, hp: 71 }
+      oldSave.up = [Upgrade.Arsenal]
+      oldSave.owned = guns.slice(0, Weapon.NorthStar).map((_, slot) => slot)
+      oldSave.ammo.pop()
+      oldSave.reserve.pop()
+      oldSave.reserve[0] = 0
       delete oldSave.giftRespawns
       oldSave.elapsed = 45
       oldSave.found = ['gift15', 'sock0']
@@ -1281,6 +1364,10 @@ try {
       delete oldSave.search
       localStorage.setItem('frostfall-v1legacy', JSON.stringify(oldSave))
       const updated = read('legacy')
+      const slot = Weapon.NorthStar
+      if (!updated.owned.includes(slot) || updated.ammo[slot] !== guns[slot].clip ||
+          updated.reserve[slot] !== guns[slot].clip * reserveMagazines || updated.reserve[0] !== 0)
+        throw Error('Legacy Arsenal upgrade')
       if (updated.giftRespawns.gift15 !== oldSave.elapsed + giftRespawnSeconds || 'sock0' in updated.giftRespawns)
         throw Error('Legacy gift timers')
       if (

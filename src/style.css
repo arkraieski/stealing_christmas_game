@@ -547,6 +547,27 @@ header svg {
 #toast.show {
   opacity: 1;
 }
+#scope {
+  inset: 0;
+  display: none;
+  place-items: center;
+  background: radial-gradient(circle, transparent 29vmin, #12295933 39vmin, #07153296 43.6vmin, #030b19fa 44vmin);
+}
+#scope svg {
+  width: 90vmin;
+  height: 90vmin;
+  font: 700 15px 'Barlow Condensed', sans-serif;
+  filter: drop-shadow(0 0 1px #c0f9ff80);
+}
+.scoped #scope {
+  display: grid;
+}
+.scoped #help,
+.scoped #labels,
+.scoped #slots,
+.scoped #cross.armed {
+  display: none;
+}
 #cross {
   left: 50%;
   top: 50%;

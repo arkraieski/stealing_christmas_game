@@ -1,3 +1,4 @@
+import { createShadows, shadowShader } from './shadows'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import '@babylonjs/core/Engines/Extensions/engine.alpha'
 import { Scene } from '@babylonjs/core/scene'
@@ -321,6 +322,9 @@ gl_Position=projection*v;}`
 const frag = `precision highp float;
 varying vec4 col;varying vec3 point;varying vec2 uv;
 uniform vec3 eye;uniform float day,mist,clock;
+#ifndef HALO
+${shadowShader}
+#endif
 vec3 sky(vec3 p){
  float h=clamp(p.y*1.65,0.,1.);
  vec3 base=mix(vec3(.35,.46,.76),vec3(.016,.036,.17),pow(h,.58));
@@ -348,6 +352,11 @@ if(col.a>8.){
  c+=.013*(grains-.5)*(1.-smoothstep(8.,26.,d));
  c+=.015*sin(point.x*.65+sin(point.z)*.65+point.z*.35);
  }
+ vec3 normal=cross(dFdx(point),dFdy(point));
+ if(col.a<1. && d>1.){
+   float shadow=shadeAt(point, normal)*smoothstep(1.,1.6,d)*(.67+.33*day)*(1.-.8*mist);
+   c*=1.-vec3(.40,.30,.16)*shadow;
+ }
  c=mix(c,col.rgb*1.19,min(col.a,1.));
  if(col.a>1.2)c*=1.+.14*sin(clock*4.+point.x*2.);
  gl_FragColor=vec4(mix(c,sky(dir),f*(1.-min(.69,col.a*.48))),1.);
@@ -371,7 +380,8 @@ export function renderer(canvas: HTMLCanvasElement) {
       { vertexSource: vert, fragmentSource: frag },
       {
         attributes: ['position', 'color'],
-        uniforms: ['world', 'view', 'projection', 'eye', 'day', 'mist', 'clock'],
+        uniforms: ['world', 'view', 'projection', 'eye', 'day', 'mist', 'clock', 'shadowGrid'],
+        samplers: glow ? [] : ['sunMap'],
         defines: glow ? ['#define HALO'] : [],
         needAlphaBlending: glow,
       },
@@ -385,6 +395,7 @@ export function renderer(canvas: HTMLCanvasElement) {
   }
   surfaceMaterial = material()
   halo = material(true)
+  const updateShadows = createShadows(scene, surfaceMaterial)
   const skyGeometry = new Geo()
   skyGeometry.box(0, 0, 0, 1600, 1600, 1600, 0, 10)
   const sky = skyGeometry.mesh('sky')
@@ -397,6 +408,7 @@ export function renderer(canvas: HTMLCanvasElement) {
         .setFloat('day', day)
         .setFloat('clock', state.elapsed)
         .setFloat('mist', [0, 0, 0.45, 0.83, 1][state.weather])
+    updateShadows(camera.position, state.settings.quality)
     scene.render()
   }
   return { engine, scene, camera, draw }

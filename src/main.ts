@@ -8,6 +8,7 @@ import {
   defaults,
   ops,
   Upgrade,
+  Weapon,
   holstered,
   facilityRange,
   playerHealth,
@@ -137,7 +138,7 @@ function lock() {
   requestingLock = true
   const failed = () => {
     requestingLock = false
-    if (!screen) toast('Move mouse to look · 1–7 to draw · P to pause')
+    if (!screen) toast('Move mouse to look · 1–8 to draw · P to pause')
   }
   try {
     canvas.requestPointerLock()?.catch(failed)
@@ -217,8 +218,19 @@ const info = (name: string, value: string | number) =>
   `<div class="row"><span>${name}</span><strong>${value}</strong></div>`
 function settings() {
   const options = state.settings
+  function choice(id: 'quality' | 'aimMode' | 'units', label: string, choices: Record<string, string>) {
+    const items = Object.entries(choices)
+      .map(([value, name]) =>
+        `<option value="${value}" ${String(options[id]) === value ? 'selected' : ''}>${name}</option>`,
+      )
+      .join('')
+    return `<label class="row">${label}<select id="${id}">${items}</select></label>`
+  }
   return (
-    `<h2>Settings</h2><div class="row">Graphics quality<select id="quality">${['Performance', 'Balanced', 'High'].map((quality, index) => `<option ${options.quality === index ? 'selected' : ''} value="${index}">${quality}</option>`).join('')}</select></div>` +
+    '<h2>Settings</h2>' +
+    choice('quality', 'Graphics quality', { 0: 'Performance', 1: 'Balanced', 2: 'High' }) +
+    choice('aimMode', 'Aim down sights (ADS)', { hold: 'Hold right click', toggle: 'Toggle on click' }) +
+    choice('units', 'Distance &amp; speed', { metric: 'Metric (m, km/h)', imperial: 'Imperial (ft, mph)' }) +
     (['sensitivity', 'fov'] as const)
       .map(
         (setting, index) =>
@@ -237,7 +249,7 @@ function settings() {
 }
 function controls() {
   return (
-    `<h2>Controls</h2><p>Move the mouse to look. Draw a weapon before using left click to fire or right click to aim. On skis, sleds and snowmobiles, steer with A/D and middle click to face forward. Space brakes the snowmobile. Hold S to reverse. Scroll or use 1–7 to equip. Press ${key(state.settings.keys.Holster)} to holster or draw your last weapon. Use ${key(state.settings.keys.Jax)} to call Jax or send him to the lair. Escape pauses. Select a binding to change it.</p><div class="binds">` +
+    `<h2>Controls</h2><p>Move the mouse to look. Once armed, left click to fire. ${state.settings.aimMode === 'toggle' ? 'Right click to aim, then click again to stop aiming.' : 'Hold right click to aim.'} On skis, sleds and snowmobiles, steer with A/D and middle click to face forward. Space brakes the snowmobile. Hold S to reverse. Scroll or use 1–8 to equip. Press ${key(state.settings.keys.Holster)} to holster or draw your last weapon. Use ${key(state.settings.keys.Jax)} to call Jax or send him to the lair. Escape pauses. Select a binding to change it.</p><div class="binds">` +
     Object.entries(state.settings.keys)
       .map(([action, code]) =>
         button('bind-' + action, action + key(rebind === action ? 'Press…' : code)),
@@ -307,7 +319,7 @@ function inventory() {
                 (game.car() || state.mode === 'Lift'
                   ? 'On foot only'
                   : button('equip-' + slot, state.weapon === slot ? 'Holster' : 'Draw'))
-            : 'Locked',
+            : slot === Weapon.NorthStar ? 'Look among the pines off the Expert run' : 'Locked',
         ),
       )
       .join('')
@@ -426,8 +438,13 @@ function saveSettings() {
   resize()
 }
 menu.oninput = (event) => {
-  let input = event.target as HTMLInputElement
-  Object.assign(state.settings, { [input.id]: input.type === 'checkbox' ? input.checked : +input.value })
+  const input = event.target as HTMLInputElement | HTMLSelectElement
+  if (input.id === 'aimMode') state.settings.aimMode = input.value === 'toggle' ? 'toggle' : 'hold'
+  else if (input.id === 'units') state.settings.units = input.value === 'imperial' ? 'imperial' : 'metric'
+  else {
+    const isCheckbox = input instanceof HTMLInputElement && input.type === 'checkbox'
+    Object.assign(state.settings, { [input.id]: isCheckbox ? input.checked : Number(input.value) })
+  }
   if (input.type === 'range') input.nextElementSibling!.textContent = input.value
   saveSettings()
 }

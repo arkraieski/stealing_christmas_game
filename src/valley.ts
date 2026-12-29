@@ -127,6 +127,7 @@ export const Weapon = {
   CandyCaneCrossbow: 4,
   OrnamentLauncher: 5,
   CoalCannon: 6,
+  NorthStar: 7,
 } as const
 export const Upgrade = {
   RacingEdges: 0,
@@ -139,6 +140,7 @@ export const Upgrade = {
   GhostRun: 7,
   GoldCuffs: 8,
 } as const
+export const scopeMagnification = 4
 export const reserveMagazines = 5
 export const holstered = -1
 export const guns = [
@@ -149,6 +151,7 @@ export const guns = [
   { name: 'Candy-cane crossbow', clip: 3, cool: 0.72, damage: 4, velocity: 72, color: 0xff3445 },
   { name: 'Ornament launcher', clip: 5, cool: 0.55, damage: 3, velocity: 29, color: 0xff569a },
   { name: 'Coal cannon', clip: 2, cool: 0.9, damage: 6, velocity: 33, color: 0x817da4 },
+  { name: 'North Star sniper', clip: 3, cool: 1.35, damage: 5, velocity: 0, color: 0xbb8aff },
 ]
 export const upgrades: readonly [name: string, description: string, cost: number][] = [
   ['Racing edges', 'Faster carving and grip', 2],
@@ -184,6 +187,8 @@ export const bindings: Record<string, string> = {
 }
 export const defaults = {
   quality: 1,
+  aimMode: 'hold' as 'hold' | 'toggle',
+  units: 'metric' as 'metric' | 'imperial',
   fov: 77,
   sensitivity: 1,
   volume: 78,

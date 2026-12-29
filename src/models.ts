@@ -77,7 +77,6 @@ export function person(kind: string, index: number, seated = false) {
         ? 0xff6131
         : [0xcc425d, 0x4e9992, 0xf19d38, 0x965dbc, 0x16a6be][index % 5],
     skin = [0xf5af7c, 0xffcb9f, 0xb97151][index % 3]
-  if (!seated) geometry.cone(0, 0.023, 0, 0.44, 0.002, 0x657fac, 0, 10, 0, 0.72)
   for (let side of [-1, 1]) {
     if (seated) {
       geometry.line([side * 0.16, 0.54, 0], [side * 0.48, 0.47, 0.29], 0.115, dark)
@@ -243,7 +242,7 @@ export function viewModel(mode: string, weapon: number, carry: boolean, cuff: bo
     }
   } else if (weapon >= 0) {
     let color = guns[weapon].color,
-      barrelLength = [0.41, 0.27, 0.59, 0.66, 0.48, 0.44, 0.55][weapon],
+      barrelLength = [0.41, 0.27, 0.59, 0.66, 0.48, 0.44, 0.55, 0.92][weapon],
       barrelRadius =
         weapon === Weapon.SnowballLauncher ||
         weapon === Weapon.OrnamentLauncher ||
@@ -278,8 +277,21 @@ export function viewModel(mode: string, weapon: number, carry: boolean, cuff: bo
     if (weapon === Weapon.CandyCaneCrossbow)
       for (let side of [-1, 1])
         geometry.line([0.14, -0.08, 0.87], [0.14 + side * 0.32, -0.08, 0.72], 0.025, red, 0.9)
-    geometry.box(0.14, -0.06, 0.367, 0.03, 0.055, 0.068, dark)
-    geometry.box(0.14, -0.037, 0.33, 0.016, 0.015, 0.02, 0x67ffce, 1)
+    if (weapon === Weapon.NorthStar) {
+      // A gilded stargazer's telescope with an aurora crystal.
+      geometry.box(0.14, -0.058, 0.53, 0.076, 0.097, 0.32, color, 0.6)
+      geometry.box(0.14, 0, 0.57, 0.09, 0.09, 0.48, dark, 0.55)
+      for (const z of [0.345, 0.44, 0.71, 0.81])
+        geometry.ball(0.14, 0, z, 0.069, gold, 0.85, 1, 0.34, 12)
+      geometry.ball(0.14, 0, 0.33, 0.073, dark, 0.5, 1, 0.54, 12)
+      geometry.ball(0.14, 0, 0.305, 0.061, gold, 0.85, 1, 0.39, 12)
+      geometry.ball(0.14, 0, 0.29, 0.052, 0x374cb7, 0.94, 1, 0.34, 12)
+      geometry.ball(0.121, 0.02, 0.273, 0.01, 0x92faff, 1, 1, 0.25)
+      star(geometry, 0.14, -0.005, 0.27, 0.023)
+    } else {
+      geometry.box(0.14, -0.06, 0.367, 0.03, 0.055, 0.068, dark)
+      geometry.box(0.14, -0.037, 0.33, 0.016, 0.015, 0.02, 0x67ffce, 1)
+    }
     for (let side of [-1, 1]) {
       geometry.box(0.14 + side * 0.042, -0.129, 0.211, 0.014, 0.094, 0.023, color, 0.81)
       geometry.box(0.14 + side * 0.039, -0.155, 0.19, 0.011, 0.016, 0.009, 0xb4d9e9, 0.68)

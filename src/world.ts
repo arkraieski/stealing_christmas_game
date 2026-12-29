@@ -1,6 +1,7 @@
 import { Geo, Mesh, wood, red, dark, snow, gold, lights, type VertexPosition } from './render'
 import { pine, gift, star, person } from './models'
 import { frontage, square } from './town'
+import { gradient } from './ski'
 import {
   abs,
   clamp,
@@ -24,6 +25,8 @@ import {
   rows,
   cols,
   type Point,
+  Weapon,
+  guns,
 } from './valley'
 export type Thing = Point & { id: string; kind: string; name: string; y: number; mesh?: Mesh }
 // Collision tests use distances from the centre and a world-space top.
@@ -919,18 +922,31 @@ function placeCollectibles(site: Site) {
     prop.box(0, 1.55, 0, 0.62, 0.24, 0.57, snow, 1)
     add('sock' + index, 'sock', x, z, index === 5 ? 'Lost mittens' : 'Gold stocking', prop.mesh())
   }
-  for (let index = 2; index < 7; index++) {
-    let prop = new Geo()
+  const cases = [
+    [Weapon.ChimneyShotgun, -134, -181],
+    [Weapon.RibbonRifle, 93, -16],
+    [Weapon.CandyCaneCrossbow, 47, 100],
+    [Weapon.OrnamentLauncher, 151, 36],
+    [Weapon.CoalCannon, -175, 138],
+    [Weapon.NorthStar, 84, -192],
+  ]
+  for (const [slot, x, z] of cases) {
+    const prop = new Geo()
+    const northStar = slot === Weapon.NorthStar
     prop.box(0, 0.28, 0, 1.36, 0.56, 0.8, 0x254656)
-    prop.box(0, 0.56, 0, 1.38, 0.14, 0.82, 0x70ffac, 1)
-    add(
-      'gun' + index,
-      'gun',
-      [-134, 93, 47, 151, -175][index - 2],
-      [-181, -16, 100, 36, 138][index - 2],
-      'Weapon case',
-      prop.mesh(),
-    )
+    prop.box(0, 0.56, 0, 1.38, 0.14, 0.82, northStar ? guns[slot].color : 0x70ffac, 1)
+    if (northStar) {
+      star(prop, 0, 0.96, 0, 0.31)
+      for (const side of [-1, 1]) prop.box(side * 0.46, 0.32, 0, 0.09, 0.65, 0.84, gold, 0.7)
+    }
+    const mesh = prop.mesh()
+    // Rest the hidden case on the slope instead of burying the uphill edge.
+    if (northStar) {
+      const slope = gradient(x, z)
+      mesh.rotation.x = -Math.atan(slope.z)
+      mesh.rotation.z = Math.atan(slope.x * cos(mesh.rotation.x))
+    }
+    add('gun' + slot, 'gun', x, z, northStar ? guns[slot].name : 'Weapon case', mesh)
   }
 }
 

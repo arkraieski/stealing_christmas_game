@@ -22,6 +22,8 @@ import {
   wrap,
   surface,
   guns,
+  Weapon,
+  scopeMagnification,
   type Point,
 } from './valley'
 
@@ -72,7 +74,7 @@ export const keyName = (code: string) =>
 export const key = (code: string) => `<kbd>${keyName(code)}</kbd>`
 export const clock = (player: Save) =>
   [floor(player.hour), floor(player.hour * 60) % 60].map((part) => ('0' + part).slice(-2)).join(':')
-// Side profiles follow the silhouettes and slot colours of the seven models.
+// Side profiles follow the silhouettes and slot colours of the models.
 const profiles = [
   'M2 10H18V7H25V9H36V19H25V21H15L11 27H5L8 20H2ZM37 8H43V20H37ZM21 7A5 5 0 0 1 31 7Z',
   'M7 5H38V12H18L15 16L12 27H4L9 12H6ZM18 14H25L23 19H16V17H22L23 16H18Z',
@@ -81,6 +83,7 @@ const profiles = [
   'M1 12H28L35 2H39L34 12H41V10L46 14L41 18V16H34L39 27H35L28 16H19L15 24H9L12 16H1Z',
   'M1 10H9L14 7H35V17H28A7 7 0 1 1 14 17H12L8 24H2L6 16H1ZM36 6H42V18H36Z',
   'M2 9H8V6H33V20H19L14 26H6L9 20H2ZM35 4H43V22H35ZM13 1H24V5H13Z',
+  'M1 13L13 10H29V12H45V15H28L21 16V21H17L16 16H13L10 23H6L9 16L1 20ZM12 4H16V5H24V3H29V9H24V8H16V9H12Z',
 ]
 function slots(player: Save, locked: number) {
   const active = locked >= 0 ? locked : player.weapon
@@ -99,15 +102,48 @@ function slots(player: Save, locked: number) {
     '</div>'
   )
 }
-const kmhPerMeterPerSecond = 3.6
+const metersPerFoot = 0.3048
+const metersPerMile = 1609.344
+const secondsPerHour = 3600
+const displayUnits = {
+  metric: {
+    distance: (meters: number) => round(meters) + 'm',
+    speed: (metersPerSecond: number) => round(metersPerSecond * 3.6) + ' km/h',
+  },
+  imperial: {
+    distance: (meters: number) => round(meters / metersPerFoot) + 'ft',
+    speed: (metersPerSecond: number) => round(metersPerSecond * secondsPerHour / metersPerMile) + ' mph',
+  },
+}
 const tachometer = { idle: 16, range: 66, stepRpm: 100 }
 const radarRefreshSeconds = 0.08
 export const boltBalance = (amount: number) => amount + (amount === 1 ? ' Bolt' : ' Bolts')
 
+const scope = `<div id="scope" aria-hidden="true">
+  <svg viewBox="-250 -250 500 500" fill="none">
+    <circle r="246" stroke="#152436" stroke-width="8"/>
+    <circle r="242" stroke="#ffd17b" stroke-width="1.5"/>
+    <circle r="234" stroke="#d1faff" opacity=".7" stroke-width="5" pathLength="360" stroke-dasharray=".35 4.65"/>
+    <g id="scopeAxis" stroke="#081329" stroke-width="1.4">
+      <path d="M12 0H242M45 -4V4M78 -4V4M111 -4V4M144 -4V4"/>
+      <path d="M165 0H242" stroke-width="4"/>
+      <path d="M204 0H227" stroke="#ffca60" stroke-width="2"/>
+    </g>
+    <use href="#scopeAxis" transform="rotate(90)"/>
+    <use href="#scopeAxis" transform="rotate(180)"/>
+    <use href="#scopeAxis" transform="rotate(270)"/>
+    <path d="M0 -5L1 -1L5 0L1 1L0 5L-1 1L-5 0L-1 -1Z" fill="#ffdd75" stroke="#091526"/>
+    <g transform="translate(95 163)">
+      <rect x="-24" y="-12" width="48" height="23" rx="3" fill="#061629" opacity=".85"/>
+      <text y="5" text-anchor="middle" fill="#ffe2a1">${scopeMagnification}×</text>
+    </g>
+  </svg>
+</div>`
+
 export function makeHUD(game: Game) {
   const player = game.state,
     hud = $('#hud')
-  hud.innerHTML = `<div id="task" class="tag"></div><div id="stats"><div id="alert"></div><div id="vitals"></div></div><div id="slots"></div><div id="danger"></div><div id="cross"></div><div id="labels"></div><div id="interact"></div><div id="radar"><canvas width="360" height="360"></canvas><div id="loc"></div></div><div id="gear"></div><div id="help"></div>`
+  hud.innerHTML = `${scope}<div id="task" class="tag"></div><div id="stats"><div id="alert"></div><div id="vitals"></div></div><div id="slots"></div><div id="danger"></div><div id="cross"></div><div id="labels"></div><div id="interact"></div><div id="radar"><canvas width="360" height="360"></canvas><div id="loc"></div></div><div id="gear"></div><div id="help"></div>`
   let lastRadarTime = -1
   const set = (id: string, str: string) => {
     const element = $(id)
@@ -198,7 +234,7 @@ export function makeHUD(game: Game) {
       if (player.mode !== 'Boots') return movement
       return player.bag
         ? bind('Deposit') + ' Transfer or bank gifts'
-        : bind('Holster') + ' Draw · 1–7 Select'
+        : bind('Holster') + ' Draw · 1–8 Select'
     }
     if (status.reload > 0) return 'Reloading · ' + Math.ceil(status.reload * 10) / 10 + 's'
     if (!ammo[weapon] && !reserve[weapon]) return 'Empty · Free Armory refill'
@@ -207,8 +243,11 @@ export function makeHUD(game: Game) {
   }
 
   function controlHints(status: Status, sliding: boolean) {
-    if (player.weapon >= 0 && !sliding)
-      return `Wheel Switch　${bind('Reload')} Reload　${bind('Holster')} Holster　${bind('Inventory')} Gear`
+    if (player.weapon >= 0 && (!sliding || player.weapon === Weapon.NorthStar)) {
+      const action = player.weapon === Weapon.NorthStar ? `${scopeMagnification}× scope` : 'Aim'
+      const gesture = player.settings.aimMode === 'toggle' ? 'Click' : 'Hold'
+      return `${gesture} RMB ${action}　Wheel Switch　${bind('Reload')} Reload　${bind('Holster')} Holster　${bind('Inventory')} Gear`
+    }
     if (status.engine)
       return `${bind('Forward')} Throttle　${bind('Left')}${bind('Right')} Steer　${bind('Back')} Reverse　${bind('Jump')} Brake　${bind('Interact')} Exit`
     if (sliding)
@@ -219,8 +258,7 @@ export function makeHUD(game: Game) {
 
   function updateGear(status: Status) {
     const sliding = player.mode === 'Skis' || player.mode === 'Sled'
-    const movement =
-      round(status.speed * kmhPerMeterPerSecond) + ' km/h · ' + surface(player.x, player.z)
+    const movement = displayUnits[player.settings.units].speed(status.speed) + ' · ' + surface(player.x, player.z)
 
     const title = gearTitle()
     const detail = gearDetail(status, movement)
@@ -261,7 +299,7 @@ export function makeHUD(game: Game) {
       let off = z <= 0 || x < 64 || x > innerWidth - 64
       if (!mark && (off || y < 0 || y > innerHeight || distance < 2)) return
       if (off) x = angle < 0 ? 72 : innerWidth - 72
-      labels += `<span class="${mark ? 'target' : name === 'Jax' ? 'dogTag' : sign ? 'sign' : 'marker'}" style="left:${round(x)}px;top:${round(off ? innerHeight * 0.46 : clamp(y, 100, innerHeight - 76))}px">${off && angle < 0 ? '◀ ' : ''}${name}${!sign ? ' · ' + round(distance) + 'm' : ''}${off && angle > 0 ? ' ▶' : ''}</span>`
+      labels += `<span class="${mark ? 'target' : name === 'Jax' ? 'dogTag' : sign ? 'sign' : 'marker'}" style="left:${round(x)}px;top:${round(off ? innerHeight * 0.46 : clamp(y, 100, innerHeight - 76))}px">${off && angle < 0 ? '◀ ' : ''}${name}${!sign ? ' · ' + displayUnits[player.settings.units].distance(distance) : ''}${off && angle > 0 ? ' ▶' : ''}</span>`
     }
     if (dist(player, game.jax.pos) < 10 && !status.engine && player.weapon < 0 && status.speed < 7)
       label(game.jax.pos, 'Jax', player.jaxFollowing ? 1.04 : 1.28, false, true)
@@ -291,11 +329,12 @@ export function makeHUD(game: Game) {
   }
   return () => {
     const status = game.status
+    hud.classList.toggle('scoped', status.scoped)
     updateTask()
     updateWanted(status)
     updateVitals(status)
     updateGear(status)
     updateRadar()
-    updateLabels(status)
+    if (!status.scoped) updateLabels(status)
   }
 }

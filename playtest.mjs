@@ -68,11 +68,16 @@ async function configureAndStart() {
   await press('Escape')
   await page.click('[data-do=Settings]')
   await page.check('#reduced')
+  assert.equal(await page.inputValue('#aimMode'), 'hold')
+  assert.equal(await page.inputValue('#units'), 'metric')
+  await page.selectOption('#units', 'imperial')
+  await shot('settings')
   await press('Escape')
   await page.click('.primary')
   await wait(timing.loadMs)
   console.log(await page.locator('body').innerText())
   await shot('start')
+  assert.match(await page.locator('#labels').textContent(), /Starfall Square · 1143ft/)
 }
 
 async function checkJaxAndWaypoint() {
@@ -159,6 +164,7 @@ async function checkSkiAudio() {
   console.log('Active snow audio peak', await page.evaluate(() => window.mixLevel()))
   await page.keyboard.up('w')
   await shot('run')
+  assert.match(await page.locator('#gear').textContent(), /mph/)
   await press('m')
   await shot('map')
   await page.waitForFunction(() => window.mixLevel?.() === 0)
@@ -200,6 +206,7 @@ async function checkCheckpoint() {
   await page.click('.primary')
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent.includes('Skis'))
   await shot('resume')
+  assert.match(await page.locator('#gear').textContent(), /mph/)
 }
 
 async function checkArmory() {
@@ -362,6 +369,7 @@ async function checkSnowmobile() {
     () =>
       window.activeLoops.length === 4 && document.querySelector('.tach') && window.mixLevel() > 0.003,
   )
+  assert.match(await page.locator('#gear').textContent(), /mph/)
   // Identify the two 3.9 s motor clips independently of fetch order.
   await page.evaluate(() => {
     const clipSeconds = 3.9,
@@ -406,6 +414,59 @@ async function checkSnowmobile() {
   await shot('coasting')
   await press('p')
   await page.waitForFunction(() => window.mixLevel?.() === 0)
+}
+
+async function checkNorthStar() {
+  const summit = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  summit.on('pageerror', (error) => errors.push(error.stack))
+  summit.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text().slice(0, 500))
+  })
+  await summit.goto('http://127.0.0.1:5173/')
+  await summit.evaluate(async () => {
+    const { fresh, Weather } = await import('/src/valley.ts')
+    const save = Object.assign(fresh(), { x: 84, z: -194.6, hour: 12, weather: Weather.Clear, pitch: 0.65 })
+    save.settings.quality = 2
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  })
+  await summit.reload()
+  await summit.click('.primary')
+  await summit.locator('#interact').filter({ hasText: 'North Star' }).waitFor()
+  await summit.screenshot({ path: 'test-north-star-case.png' })
+  await summit.keyboard.press('e')
+  await summit.keyboard.press('8')
+  await summit.locator('#gear').filter({ hasText: 'North Star' }).waitFor()
+  assert.equal(await summit.locator('.rail .slot').count(), 8)
+  await summit.waitForFunction(() => document.querySelector('#slots').style.opacity === '0')
+  await summit.locator('#world').evaluate((canvas) => {
+    canvas.dispatchEvent(new MouseEvent('mousemove', { movementX: -130, movementY: -140, bubbles: true }))
+  })
+  await summit.screenshot({ path: 'test-north-star.png' })
+  await summit.mouse.down({ button: 'right' })
+  await summit.locator('#scope').waitFor()
+  await summit.waitForTimeout(450)
+  await summit.screenshot({ path: 'test-scope.png' })
+  await summit.mouse.up({ button: 'right' })
+  await summit.locator('#scope').waitFor({ state: 'hidden' })
+  await summit.keyboard.press('p')
+  await summit.click('[data-do=Settings]')
+  await summit.selectOption('#aimMode', 'toggle')
+  await summit.keyboard.press('Escape')
+  await summit.click('[data-do=play]')
+  await summit.mouse.down({ button: 'right' })
+  await summit.mouse.up({ button: 'right' })
+  await summit.locator('#scope').waitFor()
+  await summit.mouse.down({ button: 'right' })
+  await summit.mouse.up({ button: 'right' })
+  await summit.locator('#scope').waitFor({ state: 'hidden' })
+  await summit.keyboard.press('h')
+  await summit.keyboard.press('q')
+  await summit.locator('#gear').filter({ hasText: 'km/h' }).waitFor()
+  await summit.reload()
+  await summit.click('[data-do=Settings]')
+  assert.equal(await summit.inputValue('#aimMode'), 'toggle')
+  await summit.close()
+  console.log('Passed hidden North Star case, hold and toggle ADS, and settings persistence')
 }
 
 async function checkSnowPatrol() {
@@ -479,6 +540,7 @@ try {
   await checkWanted()
   await checkSnowmobile()
   await checkSnowPatrol()
+  await checkNorthStar()
   await checkVictoryAndWorkshop()
   assert.deepEqual(errors, [])
   console.log('Passed UI, settings, bindings, missions and manual checkpoint restore')

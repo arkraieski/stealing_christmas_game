@@ -30,7 +30,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Slow down, then reverse the snowmobile | Hold S |
 | Face forward on skis, sled or snowmobile | Middle mouse |
 | Transfer gifts at a snowmobile or bank them at the vault | G |
-| Choose weapon | 1–7 or mouse wheel |
+| Choose weapon | 1–8 or mouse wheel |
 | Holster or draw last weapon | H |
 | Send Jax to the lair or call him back | J |
 | Fire, aim, reload | Left mouse, right mouse, R |
@@ -40,7 +40,9 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 
 Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Press E while moving to jump off. The snowmobile keeps coasting, even through a jump. It can crash, and hitting someone still raises your wanted level. To park, brake to a stop before you exit. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
 
-Mouse look is independent of ski, sled and snowmobile steering. While holstered, mouse clicks never draw or fire. Press H to draw your last weapon, use 1–7 or the wheel to select one, or choose Draw in Inventory. Once armed, hold right click to aim and left click to fire. If your browser denies mouse capture, move the pointer within the game window.
+Mouse look is independent of ski, sled and snowmobile steering. While holstered, mouse clicks never draw or fire. Press H to draw your last weapon, use 1–8 or the wheel to select one, or choose Draw in Inventory. Once armed, left click to fire. By default, hold right click to aim. Choose **Settings → Aim down sights (ADS) → Toggle on click** to aim with one right click and release with another. Switching weapons, holstering or opening a menu clears toggled aim. If your browser denies mouse capture, move the pointer within the game window.
+
+Use **Settings → Distance & speed** to switch between metric (metres and km/h) and imperial (feet and mph). This only affects the HUD.
 
 Change bindings under Controls. Settings include sound effects volume, render quality, sensitivity, field of view and motion effects. The gliding and carving loops respond to speed, terrain, and braking. They fade out on jumps and stop on pause. Checkpoint saves and autosaves have separate localStorage slots. The autosave updates during play, on mission changes and on page exit. Loading a checkpoint replaces the current autosave.
 
@@ -63,6 +65,8 @@ The lightning icon counts bolts. Banking gifts earns one bolt per gift, even whe
 ## Weapons and holiday patrols
 
 Scroll through owned weapons in slot order or press a number. The strip shows each weapon’s magazine and reserve. Switching during a reload cancels it. Selecting the same slot keeps the reload going. A quick click during a draw fires when the new weapon is ready.
+
+The **North Star sniper** is hidden among the pines off the Expert run. Look for a purple case with a gold star. Press E to collect it, then 8 to draw it. Right click for a 4× scope using your chosen aim mode. The Arsenal upgrade also unlocks it. The Armory refills it for free.
 
 Firing a shot or assaulting someone starts a one-cane alert. Additional shots alone cannot raise it. The first fatality triggers an armed pursuit. Further kills build toward the next tier, with more weight for officer deaths and incidents seen by patrols. The threshold increases at higher tiers. Partial progress toward the next cane stays with you until you escape. A Ribbon Rifle hit is lethal. Snowmobile collisions start dealing damage at 3 m/s. A direct impact at 8 m/s or above is lethal. Characters respawn after 25 seconds.
 
@@ -105,7 +109,7 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 - `src/objectives.ts` resolves the current objective and waypoint targets for each mission.
 - `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Each NPC has a stable `phase` for mission IDs and animation, plus a `groupIndex` for population changes.
 - `src/agents.ts` handles NPC visibility, movement and animation. `src/collision.ts` indexes static obstacles for movement and projectile checks.
-- `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.
+- `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/shadows.ts` projects nearby scenery and moving objects onto a filtered shadow map. Its resolution follows the graphics quality setting. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.
 - `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. The first-person snowmobile is in `src/models.ts`. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.
 - `src/jax.ts` builds and animates the companion and handles following and recall.
 - `src/weapons.ts` handles selection, draw timing and reloads. `src/patrol.ts` handles reports, line of sight, escalation and search behavior. `src/patrolSled.ts` steers patrol snowmobiles with the same drivetrain and suspension used by the player.

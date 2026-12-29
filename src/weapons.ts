@@ -17,6 +17,7 @@ export class Weapons {
   reload = 0
   private queuedReload = false
   pendingShot = false
+  aiming = false
   private lastScrollMs = -Infinity
   private nextSwipeMs = 0
   private wheelTravel = 0
@@ -39,6 +40,12 @@ export class Weapons {
     return (this.readyAt[this.state.weapon] ?? 0) - this.state.elapsed
   }
 
+  aimButton(down: boolean) {
+    if (this.state.settings.aimMode === 'toggle') {
+      if (down) this.aiming = !this.aiming
+    } else this.aiming = down
+  }
+
   fired() {
     const { weapon, elapsed } = this.state
     this.readyAt[weapon] = elapsed + guns[weapon].cool
@@ -51,6 +58,7 @@ export class Weapons {
   }
 
   reset(slot: number) {
+    this.aiming = false
     this.state.weapon = this.shown = slot
     this.dip = this.preview = 0
     this.cancelActions()
@@ -75,6 +83,7 @@ export class Weapons {
       }
     }
     this.cancelActions()
+    if (slot === holstered || this.state.settings.aimMode === 'toggle') this.aiming = false
     this.state.weapon = slot
   }
 
