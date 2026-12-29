@@ -49,6 +49,7 @@ import { PatrolSled } from './patrolSled'
 import type { SoundCue } from './sound'
 import { createSceneModels } from './sceneModels'
 import { activeGoals, objectiveText } from './objectives'
+import { carryingTree, doorstep, livingRoomTree, treeRules, treeStage } from './treeHeist'
 export type { Goal } from './objectives'
 export const giftRespawnSeconds = 120
 const snowmanCooldownSeconds = 5 * 60
@@ -385,6 +386,10 @@ export function createGame(
     return false
   }
   function recall() {
+    if (carryingTree(state.job)) {
+      toast('Load the tree on a snowmobile first')
+      return
+    }
     if (state.heat) {
       toast('Lose the patrol before returning to the lodge')
       return
@@ -553,7 +558,8 @@ export function createGame(
     reach = 0.34
     const mission = ops[job.id]
     if (job.step < mission.steps) {
-      toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
+      if (job.id === Mission.HomeForTheHolidays) toast(objective())
+      else toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
     } else if (mission.requiresEscape && state.heat) {
       job.finish = { x: state.x, z: state.z }
       toast('Objectives complete · Lose the patrol to get paid')
@@ -672,6 +678,7 @@ export function createGame(
   }
   function returnUnusedSnowmobiles() {
     state.cars.forEach((vehicle, index) => {
+      if (state.job?.treeRide === index) return
       if (index === state.ride || index === state.lastRide || coasting.has(vehicle)) return
       if (vehicle.returnAt === null || vehicle.returnAt > state.elapsed) return
       const home = snowmobileHomes[index]
@@ -684,6 +691,10 @@ export function createGame(
   }
 
   function deliver(vehicleIndex: number) {
+    if (carryingTree(state.job) || state.job?.treeRide === vehicleIndex) {
+      toast('The tree must travel by snowmobile')
+      return false
+    }
     const vehicle = state.cars[vehicleIndex]
     const hill = atLodgeGarage()
     let { x, z } = snowmobileHomes[hill ? 0 : 1]
@@ -848,8 +859,56 @@ export function createGame(
       canReachParcel(goal, floor)
     )
   }
+  function treeInteraction(job: Job) {
+    const pickup = job.step === treeStage.inside ? livingRoomTree : job.looseTree
+    if (
+      pickup &&
+      dist(state, pickup) < treeRules.reach &&
+      canReachParcel(pickup, ground(pickup.x, pickup.z))
+    ) {
+      return {
+        label: job.looseTree ? 'Recover tree' : 'Steal Christmas tree',
+        act: () => {
+          if (state.mode !== 'Boots' || air) return toast('Stand on foot to lift the tree')
+          weapons.reset(holstered)
+          fire = false
+          if (job.looseTree) {
+            delete job.looseTree
+            toast('Tree recovered · Strap it back on')
+          } else progress('fir')
+        },
+      }
+    }
+    if (!carryingTree(job) || job.step !== treeStage.loading) return
+    const vehicle = nearbyRide()
+    if (!vehicle || !canReachParcel(vehicle, ground(vehicle.x, vehicle.z))) return
+    return {
+      label: vehicle.hp ? 'Strap tree to snowmobile' : 'Repair snowmobile',
+      act: () => {
+        const index = state.cars.indexOf(vehicle)
+        if (!vehicle.hp) return enter(index)
+        if ((coasting.get(vehicle)?.speed ?? 0) > treeRules.parkSpeed)
+          return toast('Wait for the snowmobile to stop')
+        job.treeRide = index
+        delete job.backupAt
+        progress('rack')
+        toast('Tree secured · Drive to the lodge garage')
+        save()
+      },
+    }
+  }
   function near() {
     const job = state.job
+    if (job?.id === Mission.HomeForTheHolidays && !car() && !awaitingEscape(job)) {
+      const action = treeInteraction(job)
+      if (action || carryingTree(job)) return action
+      if (job.treeRide !== undefined && dist(state, state.cars[job.treeRide]) < cargoReach) {
+        const index = job.treeRide
+        const ride = state.cars[index]
+        if (!canReachParcel(ride, ground(ride.x, ride.z))) return
+        return { label: 'Ride loaded snowmobile', act: () => enter(index) }
+      }
+    }
     const goal = goals().find((candidate) =>
       job?.id === Mission.ExpressDelivery
         ? withinReachOfCourier(candidate)
@@ -997,6 +1056,11 @@ export function createGame(
     }
     keys.add(code)
     if (key === 'Jax') toggleJax()
+    if (carryingTree(state.job)) {
+      if (key === 'Interact') near()?.act()
+      if (key === 'Recall') recall()
+      return
+    }
     if (transit) {
       if (key === 'Interact') {
         spawn({ x: -14, z: state.z })
@@ -1087,8 +1151,9 @@ export function createGame(
               ? movement.airResponse
               : movement.groundResponse),
       )
-    vx += ((sin(state.yaw) * forwardInput + cos(state.yaw) * strafeInput) * walkSpeed - vx) * response
-    vz += ((cos(state.yaw) * forwardInput - sin(state.yaw) * strafeInput) * walkSpeed - vz) * response
+    const pace = carryingTree(state.job) ? walkSpeed * treeRules.carrySpeed : walkSpeed
+    vx += ((sin(state.yaw) * forwardInput + cos(state.yaw) * strafeInput) * pace - vx) * response
+    vz += ((cos(state.yaw) * forwardInput - sin(state.yaw) * strafeInput) * pace - vz) * response
   }
   function moveHorizontally(
     position: Save | Ride | PatrolSled,
@@ -1225,6 +1290,8 @@ export function createGame(
   }
   function moveSnowmobile(ride: Ride, motion: Snowmobile, dt: number) {
     const driven = ride === car()
+    const job = state.job
+    const hauling = job?.treeRide !== undefined && state.cars[job.treeRide] === ride
     if (driven) {
       ride.x = state.x
       ride.z = state.z
@@ -1234,7 +1301,7 @@ export function createGame(
         x: ride.x,
         z: ride.z,
         yaw: ride.yaw,
-        cargo: ride.load,
+        cargo: ride.load + (hauling ? treeRules.cargoWeightInGifts : 0),
         throttle: driven ? +pressed('Forward') - +pressed('Back') : 0,
         steer: driven ? +pressed('Right') - +pressed('Left') : 0,
         brake: driven && pressed('Jump'),
@@ -1261,6 +1328,15 @@ export function createGame(
     const landingImpact = landing > landingRules.hardSpeed ? landing * landingRules.motorImpact : 0
     const impact = max(wallImpact, landingImpact)
     if (impact > movement.crashThreshold) {
+      if (hauling) {
+        // Undo just the loading step. The player can recover the tree with any machine.
+        delete job.treeRide
+        job.looseTree = { x: ride.x, z: ride.z }
+        job.step = treeStage.loading
+        job.done.pop()
+        patrols.incident('Tree lost in crash', clamp(level(state) + 1, treeRules.backupTier, maxHeat))
+        toast('Straps snapped · Get off and recover the tree')
+      }
       sound('crash', vehicleVolume(ride))
       ride.hp = max(0, ride.hp - round(impact * movement.hullDamage))
       motion.vx *= movement.crashRetention
@@ -1727,6 +1803,29 @@ export function createGame(
     models.updateWorldModels(goals()[0], coasting, patrols.sleds)
   }
 
+  function updateTreeHeist(job: Job) {
+    if (job.step === treeStage.carryingOut && state.z < doorstep.z) {
+      patrols.incident('Home invasion', treeRules.alarmTier)
+      panic()
+      job.backupAt = state.elapsed + treeRules.loadingSeconds
+      progress('doorstep')
+      toast('Alarm tripped · Secure the tree before backup arrives')
+    } else if (job.backupAt !== undefined && state.elapsed >= job.backupAt) {
+      delete job.backupAt
+      patrols.incident('Backup arrived', treeRules.backupTier)
+      toast('Backup arrived · Get the tree moving')
+    } else if (
+      job.step === treeStage.driving &&
+      state.ride === job.treeRide &&
+      dist(state, lodgeGarage) < treeRules.dropRadius &&
+      !air &&
+      speed < treeRules.parkSpeed
+    ) {
+      delete job.treeRide
+      progress('treeDelivery')
+    }
+  }
+
   function updateObjectives(dt: number) {
     const job = state.job
     if (trackedFacility && !car() && dist(state, pt(trackedFacility)) < facilityRange)
@@ -1737,6 +1836,7 @@ export function createGame(
       if (!state.heat) completeJob(job)
       return
     }
+    if (job.id === Mission.HomeForTheHolidays) return updateTreeHeist(job)
     if (job.time && (job.time -= dt) <= 0) return fail('Out of time')
     for (const goal of goals()) {
       if (!goal.auto) continue
@@ -1896,7 +1996,7 @@ export function createGame(
         state.pitch = 0.18
         return
       }
-      if (car() || transit) return
+      if (car() || transit || carryingTree(state.job)) return
       if (state.weapon < 0 && (button === 0 || button === 2)) {
         if (down) toast('Holstered · Use 1–8 or the wheel to draw a weapon')
         return

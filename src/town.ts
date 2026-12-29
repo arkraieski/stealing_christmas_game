@@ -5,6 +5,47 @@ import { star, pine } from './models'
 const fir = 0x126449,
   spruce = 0x073e3c
 
+export function livingRoom(geometry: Geo, halo: Geo, x: number, y: number, z: number, obstacle: Obstacle) {
+  // A bordered rug, sofa and cushions flank a clear path from the door to the tree.
+  geometry.box(x, y + 0.16, z, 7, 0.03, 7, gold)
+  geometry.box(x, y + 0.18, z, 6.7, 0.03, 6.7, 0x9b2642, 0.36)
+  geometry.box(x - 4, y + 0.53, z, 1.6, 0.8, 4.6, fir)
+  geometry.box(x - 4.7, y + 1.08, z, 0.35, 1.3, 4.6, spruce)
+  obstacle(x - 4, z, 1.6, 4.6, 1.5)
+  for (const side of [-1, 1]) {
+    geometry.box(x - 4, y + 1, z + side * 2.1, 1.6, 0.62, 0.4, spruce)
+    geometry.box(x - 4.26, y + 1.26, z + side, 0.38, 0.7, 0.8, red, 0.4, side * 0.2)
+  }
+  const hearth = z + 5.5
+  const back = hearth + 0.73
+  geometry.box(x - 1, y + 3.5, back, 3.8, 2.4, 0.15, spruce, 0.24)
+  for (const side of [-1, 1]) {
+    const windowX = x + side * 4.6
+    geometry.box(windowX, y + 2.3, back, 2.36, 2.84, 0.2, wood)
+    geometry.box(windowX, y + 2.3, back - 0.12, 2.04, 2.55, 0.08, 0x506ea9, 0.88)
+    geometry.box(windowX, y + 2.3, back - 0.2, 0.12, 2.6, 0.1, wood)
+    geometry.box(windowX, y + 2.3, back - 0.2, 2.05, 0.12, 0.1, wood)
+    geometry.box(windowX, y + 0.92, back - 0.22, 2.8, 0.16, 0.54, wood)
+    geometry.box(windowX, y + 3.82, back - 0.2, 3.22, 0.09, 0.1, gold)
+    for (const edge of [-1, 1])
+      geometry.box(windowX + edge * 1.2, y + 2.33, back - 0.36, 0.62, 2.9, 0.18, red, 0.35)
+    const stockingX = x - 1 + side * 1.6
+    geometry.box(stockingX, y + 1.99, hearth - 1, 0.36, 0.72, 0.16, red, 0.56)
+    geometry.box(stockingX, y + 2.32, hearth - 1, 0.45, 0.18, 0.2, snow, 0.6)
+    geometry.box(stockingX - 0.1, y + 1.65, hearth - 1, 0.56, 0.28, 0.17, red, 0.56)
+  }
+  geometry.box(x - 1, y + 1.22, hearth, 4.1, 2.4, 1.4, 0x793937)
+  geometry.box(x - 1, y + 1, hearth - 0.73, 2.65, 1.64, 0.1, dark)
+  geometry.box(x - 1, y + 2.47, hearth, 4.6, 0.21, 1.94, wood)
+  obstacle(x - 1, hearth, 4.1, 1.5, 2.55)
+  for (let index = -3; index <= 3; index++) {
+    geometry.cone(x - 1 + index * 0.31, y + 0.3, hearth - 0.88, 0.26,
+      1.14 - Math.abs(index) * 0.2, index % 2 ? 0xff6922 : gold, 0, 6, 1)
+  }
+  halo.glow(x - 1, y + 0.86, hearth - 1.15, 3.3, 0xff8622)
+  wreath(geometry, x - 1, y + 3.6, back - 0.18, 0.74)
+}
+
 // Face the street (-Z). Keep all trim clear of shop doorways.
 function wreath(geometry: Geo, x: number, y: number, z: number, radius: number) {
   for (let index = 0; index < 16; index++) {

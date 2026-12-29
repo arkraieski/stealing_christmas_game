@@ -292,6 +292,43 @@ async function checkSleighbucks() {
   assert.equal(await page.locator('[data-do=home]').isEnabled(), true)
 }
 
+async function checkTreeHeist() {
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  scene.on('pageerror', (error) => errors.push(error.stack))
+  await scene.goto('http://127.0.0.1:5173/')
+  await scene.evaluate(async () => {
+    const { fresh } = await import('/src/valley.ts')
+    const save = { ...fresh(), x: -94, z: 21, pitch: 0.02 }
+    Object.assign(save.cars[2], { x: -91, z: 15, yaw: Math.PI })
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  })
+  await scene.reload()
+  await scene.click('.primary')
+  await scene.waitForSelector('#gear')
+  await scene.keyboard.press('Tab')
+  const listing = scene.locator('article').filter({ hasText: 'Home for the Holidays' })
+  await listing.getByRole('button', { name: 'Start' }).click()
+  await scene.waitForSelector('#task')
+  await scene.screenshot({ path: 'test-cottage.png' })
+  await scene.keyboard.down('w')
+  await scene.locator('#interact').filter({ hasText: 'Steal Christmas tree' }).waitFor()
+  await scene.keyboard.up('w')
+  await scene.keyboard.press('e')
+  await scene.locator('#gear').filter({ hasText: 'Both hands full' }).waitFor()
+  assert.equal(await scene.locator('#alert .alert').count(), 0)
+  await scene.screenshot({ path: 'test-carry.png' })
+  await scene.keyboard.down('s')
+  await scene.locator('#interact').filter({ hasText: 'Strap tree' }).waitFor()
+  await scene.keyboard.up('s')
+  assert.match(await scene.locator('#alert').innerText(), /3\/5/)
+  await scene.keyboard.press('e')
+  await scene.locator('#interact').filter({ hasText: 'Ride loaded' }).waitFor()
+  await scene.keyboard.press('e')
+  await scene.locator('#gear').filter({ hasText: 'Tree secured' }).waitFor()
+  await scene.close()
+  console.log('Passed home entry, tree carry, doorstep alarm and snowmobile loading')
+}
+
 async function checkDefeat(outcome) {
   const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await scene.goto('http://127.0.0.1:5173/')
@@ -607,6 +644,7 @@ try {
   await checkSnowPatrol()
   await checkNorthStar()
   await checkVictoryAndWorkshop()
+  await checkTreeHeist()
   await checkDefeat('Busted')
   await checkDefeat('Wasted')
   assert.deepEqual(errors, [])

@@ -2,6 +2,7 @@ import { map } from './atlas'
 export { map }
 import { tiers, maxHeat } from './patrol'
 import { cheerLabel, type Game } from './game'
+import { carryingTree } from './treeHeist'
 import {
   type Save,
   awaitingEscape,
@@ -225,6 +226,8 @@ export function makeHUD(game: Game) {
   }
 
   function gearTitle() {
+    if (carryingTree(player.job)) return 'Christmas tree'
+    if (player.ride === player.job?.treeRide) return 'Tree secured'
     if (player.weapon >= 0) return guns[player.weapon].name
     if (game.car()) return 'Snowmobile'
     if (player.mode === 'Boots') return player.bag ? 'Present' : 'Holstered'
@@ -233,6 +236,7 @@ export function makeHUD(game: Game) {
   }
 
   function gearDetail(status: Status, movement: string) {
+    if (carryingTree(player.job)) return 'Both hands full'
     const { weapon, ammo, reserve } = player
     if (weapon < 0) {
       if (player.mode !== 'Boots') return movement
@@ -247,6 +251,8 @@ export function makeHUD(game: Game) {
   }
 
   function controlHints(status: Status, sliding: boolean) {
+    if (carryingTree(player.job))
+      return `${bind('Sprint')} Hurry　${bind('Map')} Map　${bind('Pause')} Pause`
     if (player.weapon >= 0 && (!sliding || player.weapon === Weapon.NorthStar)) {
       const action = player.weapon === Weapon.NorthStar ? `${scopeMagnification}× scope` : 'Aim'
       const gesture = player.settings.aimMode === 'toggle' ? 'Click' : 'Hold'

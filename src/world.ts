@@ -1,6 +1,7 @@
 import { Geo, Mesh, wood, red, dark, snow, gold, lights, type VertexPosition } from './render'
 import { pine, gift, star, person } from './models'
-import { frontage, square } from './town'
+import { frontage, square, livingRoom } from './town'
+import { cottage, townHouseDepth } from './treeHeist'
 import { gradient } from './ski'
 import {
   abs,
@@ -353,7 +354,8 @@ function house(
   const { geometry, halo, obstacle, buildings, add, random, stringLights } = site
   const y = ground(x, z),
     front = z - depth / 2,
-    open = !!label,
+    residential = x === cottage.x && z === cottage.z,
+    open = residential || !!label,
     roof = width * 0.23
   buildings.push({ x, z, width, depth, height })
   frontage(geometry, halo, x, y, z, width, depth, height, label)
@@ -361,7 +363,7 @@ function house(
     geometry.box(wallX, y + height * 0.5, wallZ, wallWidth, height, wallDepth, color, open ? 0.31 : 0)
     if (open) obstacle(wallX, wallZ, wallWidth, wallDepth, height)
   }
-  function buildShopInterior() {
+  function buildInterior() {
     geometry.box(x, y + 0.097, z, width, 0.09, depth, 0x9b5c36, 0.58)
     geometry.box(x, y + height - 0.17, z, width, 0.3, depth, 0xa66346)
     wall(x, z + depth / 2, width, 0.35, color)
@@ -380,6 +382,9 @@ function house(
       wall(x + (side * width) / 2, z, 0.35, depth, color)
       wall(x + (side * (width + 3.6)) / 4, front, (width - 3.6) / 2, 0.35, color)
       geometry.box(x + side * 1.9, y + 1.93, front - 0.22, 0.29, 3.9, 0.5, wood)
+      geometry.box(x + side * width * 0.316, y + 1.77, front + 0.212, 1.95, 1.8, 0.15, 0xffc75c, 1)
+      halo.glow(x + side * width * 0.316, y + 1.8, front + 0.4, 3.9, 0xffaa35)
+      if (residential) continue
 
       const shelfX = x + side * (width / 2 - 1)
       const baseHeight = 0.94
@@ -408,14 +413,13 @@ function house(
         for (let row = 0; row < 4; row++)
           gift(geometry, shelfX, shelfTop, z + row * 1.6 - 2.4, 0.58, lights[(row + index) % 6])
       }
-      geometry.box(x + side * width * 0.316, y + 1.77, front + 0.212, 1.95, 1.8, 0.15, 0xffc75c, 1)
-      halo.glow(x + side * width * 0.316, y + 1.8, front + 0.4, 3.9, 0xffaa35)
     }
     geometry.box(x, y + height - 0.71, z, 2, 0.38, 1, 0xffbd57, 1)
     halo.glow(x, y + height - 1, z, 4, gold)
-    add(label, 'door', x, front - 0.48, positions[label]?.[2] || label, undefined, 3.65)
+    if (residential) livingRoom(geometry, halo, x, y, z, obstacle)
+    else add(label, 'door', x, front - 0.48, positions[label]?.[2] || label, undefined, 3.65)
   }
-  if (open) buildShopInterior()
+  if (open) buildInterior()
   else {
     wall(x, z, width, depth, color)
     obstacle(x, z, width, depth, height)
@@ -668,7 +672,7 @@ function buildVillage(site: Site) {
         x,
         z,
         13 + random() * 6,
-        13,
+        townHouseDepth,
         5 + Math.floor(random() * 3) * 3,
         sign,
         [0xad4d43, 0x3b7796, 0xe29852, 0x7b5683, 0x368476][Math.floor(random() * 5)],

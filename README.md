@@ -102,6 +102,7 @@ Patrols with sight of you appear red on the minimap. Break sight and stay hidden
 - Lose the patrol before starting, restarting or replaying a job. You can continue your current job while wanted. For criminal jobs, finish the objectives and lose the patrol to get paid. The job clock stops during the escape. Getting busted or killed forfeits the payout.
 - In Express Delivery, couriers run when they see you. Get within 1.8 metres with a clear path to grab a parcel. Each robbery alerts the patrol.
 - Complete five different jobs to open Christmas Eve. Repeat a job to improve your time. Stay below three candy canes for an extra bolt.
+- **Home for the Holidays** starts in Holly Heights. Follow the gold marker and use **E** to handle the tree. The snowmobile rack is separate from gift cargo.
 - Gold markers track current targets. Use the wheel over the full map to zoom. A map click places a free-roam pin. Operations take navigation priority. The map shows all remaining targets for a multi-target stage.
 - Use the depot's front entrance. Activate its three switches in the order shown in your HUD. A wrong switch resets the sequence and triggers at least two canes. Walk or drive through the open doorway to reach freight.
 - For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages. Hijacking freight triggers two canes, the blackout three and stealing the star four.

@@ -362,7 +362,9 @@ function garage() {
           (game.canBankCargo(vehicle)
             ? button('bank-' + index, 'Bank cargo · +' + boltBalance(vehicle.load), 'bright bankCargo')
             : '') +
-            button('drive-' + index, 'Drive', 'bright'),
+            (state.job?.treeRide === index
+              ? '<small>Tree secured · Collect in person</small>'
+              : button('drive-' + index, 'Drive', 'bright')),
         ),
       )
       .join('')

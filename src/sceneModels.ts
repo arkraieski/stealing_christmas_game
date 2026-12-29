@@ -19,7 +19,8 @@ import type { Goal } from './objectives'
 import type { World } from './world'
 import type { Snowmobile } from './snowmobile'
 import type { Weapons } from './weapons'
-import { viewModel, snowmobileModel, patrolSnowmobile, gift, snowGear } from './models'
+import { viewModel, snowmobileModel, patrolSnowmobile, gift, snowGear, christmasFir } from './models'
+import { carryingTree, livingRoomTree, lodgeTree, treeStage } from './treeHeist'
 import { type PatrolSled, patrolSledLimit } from './patrolSled'
 
 type Pose = {
@@ -94,6 +95,10 @@ export function createSceneModels(
       return cargo
     })
 
+  const fir = christmasFir()
+  const strappedFir = christmasFir(true)
+  strappedFir.rotation.z = -PI / 2
+  strappedFir.position.set(-1.6, 1.74, -1.14)
   const gates = [raceRing(gold), raceRing(0x21dfff)]
   const patrolVehicles = Array.from({ length: patrolSledLimit }, (_, index) => patrolSnowmobile(index))
   const has = (id: string) => state.found.includes(id)
@@ -136,15 +141,17 @@ export function createSceneModels(
     const { shown, reload } = weapons
     const drop = quiet ? 0 : weapons.dip ** 2 * (3 - 2 * weapons.dip)
 
-    const key = [state.mode, shown, carrying, goldCuffs, state.comet].join()
+    const tree = carryingTree(state.job)
+    const key = [state.mode, shown, carrying, goldCuffs, state.comet, tree].join()
     if (model !== key) {
+      if (strappedFir.parent === hands) strappedFir.parent = null
       hands?.dispose()
       gear?.dispose()
       gear = sliding ? snowGear(state.mode, state.comet) : undefined
       if (gear) gear.parent = camera
       model = key
 
-      hands = viewModel(state.mode, shown, carrying, goldCuffs)
+      hands = viewModel(state.mode, shown, carrying, goldCuffs, tree)
       if (!ride) hands.parent = camera
     }
     hands.isVisible = !scoped
@@ -206,13 +213,26 @@ export function createSceneModels(
       const activeLamp = Math.floor(state.elapsed * 4 + index) % lamps.length
       lamps.forEach((lamp, side) => lamp.setEnabled(state.settings.reduced || side === activeLamp))
     })
+    const job = state.job?.id === Mission.HomeForTheHolidays ? state.job : null
+    const loaded = job?.treeRide
+    const delivered = job ? job.step === treeStage.delivered : state.history.includes(Mission.HomeForTheHolidays)
+    const location = job?.looseTree ?? (delivered ? lodgeTree : livingRoomTree)
+    fir.setEnabled(!carryingTree(job) && loaded === undefined)
+    fir.position.set(location.x, ground(location.x, location.z) + (job?.looseTree ? 0.76 : 0.17), location.z)
+    fir.rotation.z = job?.looseTree ? -PI / 2 : 0
+    strappedFir.setEnabled(loaded !== undefined)
+    if (loaded !== undefined) {
+      // The world snowmobile is hidden for its driver. Keep the rack visible when looking back.
+      strappedFir.parent = loaded === state.ride ? hands : cars[loaded]
+      strappedFir.position.y = loaded === state.ride ? 0.38 : 1.74
+    }
     cars.forEach((mesh, index) => {
       const vehicle = state.cars[index]
       const motion = coasting.get(vehicle)
       mesh.setEnabled(state.ride !== index)
       mesh.position.set(vehicle.x, ground(vehicle.x, vehicle.z) + (motion?.travel ?? 0), vehicle.z)
       mesh.rotation.set(motion?.pitch ?? 0, vehicle.yaw, -(motion?.lean ?? 0))
-      loads[index].setEnabled(vehicle.load > 0)
+      loads[index].setEnabled(vehicle.load > 0 && loaded !== index)
     })
     world.chairs.forEach((mesh, index) => {
       const { cableSpeed, spacing, baseZ, centerX, laneOffset, height } = chairlift

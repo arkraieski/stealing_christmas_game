@@ -195,7 +195,32 @@ export function snowGear(mode: string, comet: boolean) {
   mesh.alwaysSelectAsActiveMesh = true
   return mesh
 }
-export function viewModel(mode: string, weapon: number, carry: boolean, cuff: boolean) {
+export function christmasFir(strapped = false) {
+  const geometry = new Geo()
+  geometry.cone(0, 0, 0, 0.11, 2.65, wood, 0.055, 9)
+  for (let tier = 0; tier < 4; tier++) {
+    const base = 0.42 + tier * 0.54
+    const radius = 0.83 - tier * 0.14
+    geometry.cone(0, base, 0, radius, 1.08, tier % 2 ? 0x16805b : 0x08604a, 0, 12, 0.38)
+    const count = 16 - tier * 2
+    for (let index = 0; index < count; index++) {
+      const angle = index * 2 * PI / count
+      const rise = 0.12 + 0.07 * sin(angle * 3)
+      const ring = radius * (1 - rise / 1.08)
+      const color = [red, gold, 0x78eeff, 0xfff6cc][index % 4]
+      geometry.ball(cos(angle) * ring, base + rise, sin(angle) * ring, 0.063, color, 1, 1, 1, 6)
+    }
+  }
+  star(geometry, 0, 3.14, 0, 0.32)
+  if (strapped) {
+    for (const [height, radius] of [[1.12, 0.67], [2.19, 0.41]]) {
+      geometry.cone(0, height, 0, radius, 0.13, 0xb33638, radius - 0.09, 12, 0.7)
+    }
+  }
+  return geometry.mesh('Christmas fir')
+}
+
+export function viewModel(mode: string, weapon: number, carry: boolean, cuff: boolean, tree = false) {
   let geometry = new Geo(),
     lime = 0x99d733
   const hand = (side: number, x: number, y: number, z: number) => {
@@ -304,6 +329,8 @@ export function viewModel(mode: string, weapon: number, carry: boolean, cuff: bo
     }
     hand(1, 0.153, -0.221, 0.233)
     hand(-1, 0.046, -0.172, 0.474)
+  } else if (tree) {
+    for (const side of [-1, 1]) hand(side, side * 0.22, -0.2, 0.39)
   } else if (carry) {
     if (mode === 'Skis' || mode === 'Sled') {
       gift(geometry, -0.222, -0.43, 0.542, 0.199)
@@ -323,6 +350,14 @@ export function viewModel(mode: string, weapon: number, carry: boolean, cuff: bo
       }
     }
   const mesh = geometry.mesh('hands')
+  if (tree) {
+    const fir = christmasFir()
+    fir.parent = mesh
+    fir.position.set(-0.63, -0.35, 0.73)
+    fir.rotation.z = -PI / 2
+    fir.scaling.setAll(0.39)
+    fir.renderingGroupId = 1
+  }
   mesh.renderingGroupId = 1
   mesh.alwaysSelectAsActiveMesh = true
   return mesh

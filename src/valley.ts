@@ -244,6 +244,7 @@ export const Mission = {
   SlalomSpecial: 12,
   LostAndFound: 13,
   IceBreaker: 14,
+  HomeForTheHolidays: 15,
 } as const
 
 type Operation = {
@@ -386,6 +387,14 @@ export const ops: readonly Operation[] = [
     steps: 6,
     timeLimit: 95,
   },
+  {
+    name: 'Home for the Holidays',
+    description: 'The lodge is missing something. Pay a visit to Holly Heights.',
+    reward: 8,
+    objective: 'Find the Christmas tree',
+    steps: 4,
+    requiresEscape: true,
+  },
 ]
 export type Job = {
   id: number
@@ -395,6 +404,9 @@ export type Job = {
   pristine: boolean
   finish?: Point
   vaultPayout?: number
+  treeRide?: number
+  looseTree?: Point
+  backupAt?: number
 }
 export const awaitingEscape = (job: Job) => job.step >= ops[job.id].steps
 export const snowmobileHomes = [

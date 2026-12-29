@@ -103,6 +103,7 @@ try {
     checkPatrolSnowmobiles()
     checkNorthStar()
     checkSnowmanImpacts()
+    checkTreeHeist()
     return { failedMissions, completedDescent }
 
     function checkGarageBanking() {
@@ -1229,6 +1230,90 @@ try {
         if (surface(92 + 49 * Math.sin((z + 42) * 0.037), z) === 'Road')
           throw Error('Road across mountain')
       console.log('Passed low and high-speed snowmobile impacts and road removal')
+    }
+
+    function checkTreeHeist() {
+      const mission = Mission.HomeForTheHolidays
+      const parked = 2
+      function extractTree() {
+        stageQuietTown()
+        Object.assign(player, { x: -94, z: 14, yaw: 0 })
+        Object.assign(player.cars[parked], { x: -91, z: 14, yaw: Math.PI, load: 2 })
+        if (!game.start(mission)) throw Error('Tree heist unavailable')
+        game.input('KeyW')
+        tick(40)
+        game.stop()
+        tick(8)
+        press('KeyE')
+        tick()
+        if (player.heat || player.job.step !== 1) throw Error('Tree pickup or premature alarm')
+        press('Digit1')
+        press('KeyQ')
+        game.recall()
+        if (player.weapon !== -1 || player.mode !== 'Boots' || player.z < 17)
+          throw Error('Bypassed tree carry restrictions')
+        game.input('KeyS')
+        tick(60)
+        game.stop()
+        tick(7)
+        if (player.job.step !== 2 || player.heat !== 3 || player.search.reason !== 'Home invasion')
+          throw Error('Missing three-cane doorstep alarm')
+      }
+      function loadAndRide() {
+        press('KeyE')
+        tick()
+        if (player.job.treeRide !== parked || player.ride !== -1 || player.job.backupAt !== undefined)
+          throw Error('Tree was not strapped to the parked machine')
+        if (game.deliver(parked)) throw Error('Garage teleported the tree')
+        press('KeyE')
+        tick()
+        if (player.ride !== parked || game.car().load !== 2) throw Error('Lost ride or gift cargo')
+      }
+
+      extractTree()
+      loadAndRide()
+      Object.assign(player, read())
+      if (player.job.treeRide !== parked || player.heat !== 3) throw Error('Rack checkpoint')
+      Object.assign(player, pt('garage'))
+      tick()
+      if (player.job.step !== 3 || game.goals()[0].id !== 'loadedRide')
+        throw Error('Delivered on foot without the tree')
+      Object.assign(player, { x: -93, z: 14 })
+      press('KeyE')
+      Object.assign(player, pt('garage'))
+      tick()
+      if (player.job?.step !== 4 || player.credits || player.job.treeRide !== undefined)
+        throw Error('Tree delivery should require a getaway')
+      game.patrols.clear()
+      tick()
+      if (player.job || player.credits !== ops[mission].reward || !read().history.includes(mission))
+        throw Error('Tree heist payout or completion')
+
+      extractTree()
+      game.save()
+      Object.assign(player, read())
+      player.elapsed = player.job.backupAt
+      tick()
+      if (player.heat !== 4) throw Error('No reinforcements after delayed loading')
+      loadAndRide()
+      // Drive straight into the next house. Recover with the same ride after the crash.
+      game.input('KeyW')
+      for (let frame = 0; frame < 60 && !player.job.looseTree; frame++) tick()
+      game.stop()
+      if (!player.job.looseTree || player.heat !== 5 || player.job.treeRide !== undefined)
+        throw Error('Hard crash did not dislodge the tree and escalate pursuit')
+      game.save()
+      Object.assign(player, read())
+      press('KeyE')
+      tick()
+      press('KeyE')
+      tick()
+      if (player.job.looseTree || game.goals()[0].id !== 'rack') throw Error('Tree recovery failed')
+      loadAndRide()
+      game.fail('Abandoned')
+      tick()
+      if (game.car().load !== 2 || player.credits) throw Error('Abandoning tree affected ordinary cargo')
+      console.log('Passed tree extraction, alarm, backup, cargo, crash recovery and escape payout')
     }
 
     function checkSnowmanImpacts() {

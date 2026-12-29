@@ -1,4 +1,5 @@
 import { type Save, guns, clamp, reserveMagazines, holstered } from './valley'
+import { carryingTree } from './treeHeist'
 
 const previewSeconds = 1.48
 const lowerSeconds = 0.092
@@ -29,7 +30,7 @@ export class Weapons {
   }
 
   private get canSwitch() {
-    return this.state.mode !== 'Drive' && this.state.mode !== 'Lift'
+    return this.state.mode !== 'Drive' && this.state.mode !== 'Lift' && !carryingTree(this.state.job)
   }
 
   get swapping() {
