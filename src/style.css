@@ -855,3 +855,102 @@ header svg {
   bottom: 1%;
   padding: 0.42em 1.1em;
 }
+
+.campaignGoal {
+  color: var(--teal);
+}
+header .boltBalance {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.2em 0.45em;
+  text-transform: uppercase;
+  background: #beff3814;
+  border: 1px solid #beff385c;
+  border-radius: 4px;
+}
+header .boltBalance:hover,
+header .boltBalance:focus-visible {
+  background: var(--acid);
+  color: #071824;
+}
+.victory {
+  position: relative;
+  width: min(94vw, 43rem);
+  max-height: 96vh;
+  overflow: auto;
+  text-align: center;
+  padding: clamp(1em, 4vh, 3em) 1em;
+  background: radial-gradient(ellipse at top, #19636a66, transparent 72%), #06162bea;
+  border-block: 3px solid var(--teal);
+  box-shadow: 0 24px 88px #010814b3;
+  font-size: clamp(14px, min(2.6vw, 2.5vh), 20px);
+}
+.winBanner,
+.winActions button,
+.victory dt {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.winBanner {
+  color: var(--teal);
+  letter-spacing: 0.22em;
+}
+.winBanner::before,
+.winBanner::after {
+  content: '✦';
+  margin: 0 0.8em;
+}
+.victory h1 {
+  margin: 0.26em 0;
+  font: 400 min(14.5vw, 13vh, 6.8rem)/1.03 Anton, sans-serif;
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+  text-shadow: 0 0.05em #597da6, 0 0.095em #02091b;
+}
+.victory h1 strong {
+  display: block;
+  color: #ff4945;
+  font-weight: inherit;
+  text-shadow: 0 0.05em #9c1733, 0 0.095em #02091b;
+}
+.victory p {
+  color: #f2f8ff;
+  font-size: 1.08em;
+}
+.victory dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 1.4em auto;
+  max-width: 27em;
+}
+.victory dl > div + div {
+  border-left: 1px solid #457184;
+}
+.victory dt {
+  color: #b4d4e2;
+  font-size: 0.86em;
+}
+.victory dd {
+  margin: 0.16em 0 0;
+  font: 400 1.55em Anton, sans-serif;
+  color: var(--teal);
+}
+.victory dd svg {
+  width: 0.75em;
+}
+.winActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 1.4em;
+  align-items: center;
+  justify-content: center;
+}
+.winActions button {
+  padding: 0.6em 1.2em;
+}
+.winActions .bright:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--acid);
+}

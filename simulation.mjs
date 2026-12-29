@@ -17,17 +17,20 @@ try {
       await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
-    const { createGame, read } = await import('/src/game.ts')
+    const { createGame, read, giftRespawnSeconds } = await import('/src/game.ts')
     const render = renderer(document.createElement('canvas'))
     render.draw = () => {}
     const world = build(),
       player = fresh()
     let lastNotice = ''
+    let victoryScreens = 0
     const game = createGame(
       world,
       render,
       player,
-      () => {},
+      (screen) => {
+        if (screen === 'Victory') victoryScreens++
+      },
       (message) => (lastNotice = message),
     )
     const secondsPerTick = 0.05
@@ -79,9 +82,12 @@ try {
     checkLineOfSight()
     checkEscalationAndEscape()
     checkArrest()
+    checkLethalPatrolHit()
     checkImpactsAndRoads()
     checkCompanion()
     checkLegacySave()
+    checkGiftRespawns()
+    checkVictory()
     return { failedMissions, completedDescent }
 
     function checkHorizon() {
@@ -224,6 +230,8 @@ try {
         game.recall()
         Object.assign(player, fresh(), { history: [0, 1, 2, 3, 4, 5], up: [Upgrade.CargoRack] })
         tick()
+        if (id === Mission.YuletideRedistribution || id === Mission.ChristmasEve)
+          player.stored = game.storeMax()
         game.start(id)
         if (id === Mission.Snowball) {
           if (player.weapon >= 0) throw Error('Mission drew a weapon')
@@ -617,11 +625,29 @@ try {
         player.heat ||
         player.search ||
         player.z > -300 ||
-        player.bag !== 2 ||
-        !lastNotice.includes('Busted')
+        player.bag !== 0 ||
+        !lastNotice.includes('Busted · Lost 4 gifts')
       )
         throw Error('No arrest or wrong penalty')
       console.log('Passed approach, arrest cancellation, escape and booking')
+    }
+
+    function checkLethalPatrolHit() {
+      // Force one lethal hit from outside arrest range.
+      Object.assign(player, fresh(), {
+        x: 0, z: -25, hp: 1, bag: 5, stored: 7, credits: 9, heat: 2, weather: Weather.Clear,
+      })
+      player.cars[0].load = 3
+      Object.assign(officer, { x: 0, z: -17, down: 0, fire: 0.1 })
+      officer.mesh.rotation.y = Math.PI
+      tick(20)
+      if (player.hp !== 100 || player.z > -300 || !lastNotice.includes('Lost 5 gifts'))
+        throw Error('Lethal hit did not return the player to the lodge with the correct loss notice')
+      for (const state of [player, read()]) {
+        if (state.bag !== 0 || state.stored !== 7 || state.cars[0].load !== 3 || state.credits !== 9)
+          throw Error('Defeat should empty only the sack, including in the autosave')
+      }
+      console.log('Passed lethal hit, sack loss and protected storage checks')
     }
 
     function checkImpactsAndRoads() {
@@ -672,13 +698,90 @@ try {
       console.log('Passed Jax walk, ski, lair, call and save checks')
     }
 
+    function checkGiftRespawns() {
+      game.recall()
+      Object.assign(player, fresh(), { found: ['sock0'] })
+      player.cheer.fill(10)
+      const first = world.things.find((thing) => thing.id === 'gift15')
+      const second = world.things.find((thing) => thing.id === 'gift0')
+      const collect = (gift) => {
+        Object.assign(player, { x: gift.x, z: gift.z })
+        tick()
+        press('KeyE')
+        tick()
+        if (gift.mesh.isEnabled() || !player.giftRespawns[gift.id]) throw Error('Pickup failed ' + gift.id)
+      }
+      collect(first)
+      const firstDue = player.giftRespawns[first.id]
+      press('KeyX')
+      if (player.bag !== 1) throw Error('Retired return binding still active')
+      player.elapsed += giftRespawnSeconds / 2
+      collect(second)
+      game.save()
+      Object.assign(player, read())
+      player.elapsed = firstDue - 1
+      tick()
+      if (first.mesh.isEnabled()) throw Error('Gift respawned early')
+      player.elapsed = firstDue
+      tick()
+      if (!first.mesh.isEnabled() || second.mesh.isEnabled() || !player.found.includes('sock0'))
+        throw Error('Independent gift respawn failed')
+      collect(first)
+      if (player.bag !== 3) throw Error('Respawned present could not be collected')
+      game.start(Mission.YuletideRedistribution)
+      tick()
+      if (second.id in player.giftRespawns || !second.mesh.isEnabled())
+        throw Error('Mission did not refresh tagged parcel')
+      collect(second)
+      player.elapsed = player.giftRespawns[second.id]
+      tick()
+      if (second.mesh.isEnabled()) throw Error('Duplicate mission parcel')
+      game.fail('End test job')
+      tick()
+      if (!second.mesh.isEnabled()) throw Error('Expired parcel unavailable after job')
+      console.log('Passed independent present timers, save/load, low cheer and mission parcels')
+    }
+
+    function checkVictory() {
+      game.stop()
+      game.recall()
+      Object.assign(player, fresh())
+      // Replay actual jobs from full cheer. Only skip the walks between relays.
+      const expectedJobs = Math.ceil(100 / 3)
+      for (let completed = 0; completed < expectedJobs; completed++) {
+        if (victoryScreens) throw Error('Victory before every district reached zero')
+        game.start(Mission.SilentNight)
+        tick()
+        for (const relay of game.goals()) {
+          player.x = relay.x
+          player.z = relay.z
+          tick()
+          press('KeyE')
+          tick()
+        }
+        if (player.job) throw Error('Could not replay Silent Night')
+      }
+      const saved = read()
+      if (!saved.christmasStolen || saved.cheer.some(Boolean) || saved.history.length !== expectedJobs)
+        throw Error('Victory did not save the final job and cheer totals')
+      Object.assign(player, saved)
+      tick()
+      if (victoryScreens !== 1) throw Error('Missing or repeated victory screen')
+      console.log('Passed full cheer to zero, victory and continued play')
+    }
+
     function checkLegacySave() {
       const oldSave = { ...fresh(), heat: 1.2, mode: 'Drive', ride: 3 }
       oldSave.cars[3] = { ...oldSave.cars[3], type: 3, load: 7, hp: 71 }
+      delete oldSave.giftRespawns
+      oldSave.elapsed = 45
+      oldSave.found = ['gift15', 'sock0']
       delete oldSave.lastWeapon
       delete oldSave.search
       localStorage.setItem('frostfall-v1legacy', JSON.stringify(oldSave))
       const updated = read('legacy')
+      if (updated.giftRespawns.gift15 !== oldSave.elapsed + giftRespawnSeconds || 'sock0' in updated.giftRespawns)
+        throw Error('Legacy gift timers')
       if (
         updated.heat !== 2 ||
         updated.lastWeapon !== 0 ||

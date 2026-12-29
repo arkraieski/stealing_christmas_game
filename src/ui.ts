@@ -1,7 +1,7 @@
 import { map } from './atlas'
 export { map }
 import { tiers, maxHeat } from './patrol'
-import { type Game } from './game'
+import { cheerLabel, type Game } from './game'
 import {
   type Save,
   ops,
@@ -119,8 +119,12 @@ export function makeHUD(game: Game) {
   function updateTask() {
     const job = player.job
     const operation = job ? ops[job.id] : undefined
-    const objective =
-      job && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
+    const freeRoam = !job && !player.waypoint
+    const objective = freeRoam
+      ? player.christmasStolen
+        ? 'Christmas stolen · Free roam'
+        : 'Global cheer ' + cheerLabel(player) + ' · Reach 0% to win'
+      : job && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
         ? game.goals()[0]?.label
         : game.objective()
     set(
@@ -187,7 +191,7 @@ export function makeHUD(game: Game) {
     if (weapon < 0) {
       if (player.mode !== 'Boots') return movement
       return player.bag
-        ? bind('Deposit') + ' Transfer · ' + bind('Drop') + ' Return'
+        ? bind('Deposit') + ' Transfer or bank gifts'
         : bind('Holster') + ' Draw · 1–7 Select'
     }
     if (status.reload > 0) return 'Reloading · ' + Math.ceil(status.reload * 10) / 10 + 's'

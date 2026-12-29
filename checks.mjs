@@ -17,6 +17,7 @@ const views = [
   { name: 'square', x: -8, z: 21, yaw: 0.42, pitch: -0.08 },
   { name: 'market', x: -45, z: 9, yaw: -0.48, pitch: -0.09, bag: 1 },
   { name: 'shop', x: 44, z: 6, yaw: 0.4, pitch: -0.11 },
+  { name: 'shelves', x: 58.5, z: 98, yaw: Math.PI / 2, pitch: -0.12 },
   { name: 'hq', x: 0, z: -322, yaw: 3.14, pitch: 0 },
   { name: 'gift', x: -45, z: 11, yaw: -0.3, pitch: 0.06, bag: 1 },
   { name: 'peak', x: 0, z: -305, yaw: 0, pitch: 0.22 },

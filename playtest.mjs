@@ -62,6 +62,7 @@ async function configureAndStart() {
   await wait(timing.menuMs)
   await shot('menu')
   await page.click('[data-do=Controls]')
+  assert.equal(await page.locator('[data-do=bind-Drop]').count(), 0)
   await page.click('[data-do=bind-Crouch]')
   await press('v')
   await press('Escape')
@@ -80,6 +81,7 @@ async function checkJaxAndWaypoint() {
   await page.waitForSelector('.dogTag', { state: 'hidden' })
   await press('i')
   await shot('inventory')
+  assert.equal(await page.locator('[data-do=restore]').count(), 0)
   await page.click('[data-do=armory]')
   await page.waitForFunction(() => document.querySelector('#labels')?.textContent.includes('Free ammo'))
   await press('i')
@@ -324,6 +326,40 @@ async function checkSnowmobile() {
   await page.waitForFunction(() => window.mixLevel?.() === 0)
 }
 
+async function checkVictoryAndWorkshop() {
+  // An older save with just one point left must not win on a rounded average.
+  const finale = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  finale.on('pageerror', (error) => errors.push(error.stack))
+  await finale.goto('http://127.0.0.1:5173/')
+  await finale.evaluate(async () => {
+    const { fresh, district } = await import('/src/valley.ts')
+    const save = Object.assign(fresh(), { x: -56, z: 15, credits: 9, history: [0, 2, 3, 5, 7] })
+    delete save.christmasStolen
+    save.cheer.fill(0)
+    save.cheer[district(save.x, save.z)] = 1
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  })
+  await finale.reload()
+  await finale.click('.primary')
+  await finale.locator('#task').getByText(/<1%/).waitFor()
+  await finale.keyboard.press('e')
+  await finale.waitForSelector('.victory')
+  await finale.screenshot({ path: 'test-victory.png' })
+  await finale.click('.victory .bright')
+  await finale.keyboard.press('Tab')
+  await finale.click('.boltBalance')
+  await finale.getByRole('heading', { name: 'Workshop', exact: true }).waitFor()
+  await finale.locator('article').filter({ hasText: 'Bottomless sack' }).getByRole('button').click()
+  assert.match(await finale.locator('.boltBalance').textContent(), /6 Bolts/)
+  await finale.reload()
+  await finale.click('.primary')
+  await finale.locator('#task').getByText(/Free roam/).waitFor()
+  assert.equal(await finale.locator('.victory').count(), 0)
+  assert.match(await finale.locator('#vitals').innerText(), /1\/12/)
+  await finale.close()
+  console.log('Passed last gift, Workshop purchase and victory reload')
+}
+
 try {
   await configureAndStart()
   await checkJaxAndWaypoint()
@@ -333,6 +369,7 @@ try {
   await checkArmory()
   await checkWanted()
   await checkSnowmobile()
+  await checkVictoryAndWorkshop()
   assert.deepEqual(errors, [])
   console.log('Passed UI, settings, bindings, missions and manual checkpoint restore')
 } finally {

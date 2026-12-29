@@ -22,7 +22,7 @@ import {
 } from './valley'
 import { renderer } from './render'
 import { build } from './world'
-import { createGame, type Game, avg, read, locked } from './game'
+import { createGame, type Game, avg, cheerLabel, read, locked } from './game'
 import { $, logo, key, icon, makeHUD, clock } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
@@ -65,6 +65,7 @@ try {
 } catch {}
 function loadSettings() {
   state.settings = { ...defaults, ...state.settings }
+  delete state.settings.keys.Drop
   if (!state.settings.keys.Jax) {
     // Respect any earlier custom binding that already uses J.
     state.settings.keys.Jax =
@@ -202,6 +203,25 @@ function highlight() {
     control.classList.toggle('chosen', index === titleIndex),
   )
 }
+function victory() {
+  const jobs = new Set(state.history).size
+  $('#toast').classList.remove('show')
+  menu.innerHTML = `<section class="victory" aria-labelledby="victoryTitle">
+    <div class="winBanner">Frostfall Valley</div>
+    <h1 id="victoryTitle">Christmas <strong>stolen!</strong></h1>
+    <p>You win. All ${districts.length} districts have gone dark.</p>
+    <dl>
+      <div><dt>Global cheer</dt><dd>0%</dd></div>
+      <div><dt>Jobs cleared</dt><dd>${jobs} / ${ops.length}</dd></div>
+      <div><dt>Bolts</dt><dd>${icon('bolt')} ${state.credits}</dd></div>
+    </dl>
+    <div class="winActions">
+      ${button('play', 'Keep playing ' + icon('arrow'), 'bright')}
+      ${button('quit', 'Save &amp; exit to title')}
+    </div>
+  </section>`
+  menu.querySelector<HTMLButtonElement>('.bright')!.focus()
+}
 const info = (name: string, value: string | number) =>
   `<div class="row"><span>${name}</span><strong>${value}</strong></div>`
 function settings() {
@@ -237,13 +257,17 @@ function controls() {
   )
 }
 function missions() {
+  const goal = state.christmasStolen
+    ? 'Christmas stolen! You can keep playing and replay any unlocked job.'
+    : 'Bring all six districts to 0% cheer to win. Replay jobs to lower cheer across the valley.'
   return (
-    `<h2>Operations</h2><p>Earn an extra bolt by staying below three candy canes. Starting a new job replaces the current one.</p>` +
+    `<h2>Operations</h2><p class="campaignGoal">${goal}</p>
+    <p>Spend bolts on permanent upgrades in the Workshop. Stay below three candy canes for a bonus bolt. Starting a new job replaces the current one.</p>` +
     ops
       .map((mission, missionId) => {
         const current = state.job?.id === missionId,
           done = state.history.includes(missionId)
-        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} ⚡ ${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${locked(state, missionId) ? '<small>Finish 5 unique jobs</small>' : button('job-' + missionId, current ? 'Restart' : done ? 'Replay' : 'Start', 'bright')}</article>`
+        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} bolts${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${locked(state, missionId) ? '<small>Finish 5 unique jobs</small>' : button('job-' + missionId, current ? 'Restart' : done ? 'Replay' : 'Start', 'bright')}</article>`
       })
       .join('')
   )
@@ -260,7 +284,7 @@ function inventory() {
     `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
       state.cars.reduce((total, vehicle) => total + vehicle.load, 0),
-    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt for Workshop upgrades.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
+    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes of play.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
     guns
       .map((gun, slot) =>
         info(
@@ -276,17 +300,16 @@ function inventory() {
             : 'Locked',
         ),
       )
-      .join('') +
-    button('restore', 'Return a stored gift · +20 cheer', 'bright')
+      .join('')
   )
 }
 function workshop() {
   return (
-    '<h2>Workshop</h2><p>Spend bolts earned from operations, stashed presents and discoveries.</p>' +
+    '<h2>Workshop</h2><p>Buy permanent upgrades here. Earn bolts from jobs and discoveries, or bank presents for one bolt each.</p>' +
     upgrades
       .map(
         ([name, description, cost], index) =>
-          `<article><div><h3>${name}</h3><p>${description}</p></div>${game.hasUpgrade(index) ? 'Fitted' : button('buy-' + index, cost + ' bolts', 'bright')}</article>`,
+          `<article><div><h3>${name}</h3><p>${description}</p></div>${game.hasUpgrade(index) ? 'Fitted' : button('buy-' + index, cost + (cost === 1 ? ' bolt' : ' bolts'), 'bright')}</article>`,
       )
       .join('')
   )
@@ -325,7 +348,7 @@ function sidebar() {
           : state.job
             ? game.objective()
             : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
-  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', avg(state) + '%')}${districts.map((name, index) => `<div class="meter">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
+  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', cheerLabel(state))}${districts.map((name, index) => `<div class="meter">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
 }
 function historyPage() {
   return (
@@ -363,8 +386,13 @@ function open(page: string) {
     title()
     return
   }
+  if (page === 'Victory') {
+    victory()
+    return
+  }
   let small = ['Pause', 'Controls', 'Settings'].includes(page)
-  menu.innerHTML = `<section class="console ${small ? 'small' : ''}"><header><b>${small ? 'Grand Theft Christmas' : dist(state, pt('hq')) < 11 ? 'Operations Control' : 'Portable Control'}</b><span>${!small ? icon('gift') + ' ' + state.bag + '　' + icon('bolt') + ' ' + state.credits + ' Bolts' : ''}</span>${button('back', icon('close'))}</header>
+  const balance = button('Workshop', `${icon('bolt')} ${state.credits} Bolts ${icon('arrow')}`, 'boltBalance')
+  menu.innerHTML = `<section class="console ${small ? 'small' : ''}"><header><b>${small ? 'Grand Theft Christmas' : dist(state, pt('hq')) < 11 ? 'Operations Control' : 'Portable Control'}</b><span>${small ? '' : icon('gift') + ' ' + state.bag + '　' + balance}</span>${button('back', icon('close'))}</header>
  ${small ? '' : '<div class="tabs">' + tabs.map((name) => button(name, name, page === name ? 'on' : '')).join('') + '</div>'}
  <div class="split"><div class="content">${(panels[page] ?? mapPage)()}</div>
  ${small ? '' : sidebar()}</div>${small ? button('back', '← Back', 'back') : ''}</section>`
@@ -475,10 +503,6 @@ const menuActions: Record<string, (argument: string) => void> = {
     game.fail('Job abandoned')
     open(screen)
   },
-  restore() {
-    game.restore()
-    open(screen)
-  },
   home() {
     game.recall()
     play()
@@ -532,7 +556,8 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault()
     return assignKey(code)
   }
-  if (code === 'Tab' || (!screen && !event.metaKey && !event.ctrlKey)) event.preventDefault()
+  if ((code === 'Tab' && screen !== 'Victory') || (!screen && !event.metaKey && !event.ctrlKey))
+    event.preventDefault()
   if (event.repeat) return
   if (!screen) game.input(code)
   else if (screen === 'Title') titleKey(event)

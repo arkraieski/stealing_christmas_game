@@ -13,7 +13,6 @@ import {
   wrap,
   max,
   toward,
-  district,
 } from './valley'
 import { Geo, gold, type Mesh, type renderer } from './render'
 import type { Goal } from './objectives'
@@ -33,7 +32,7 @@ type Pose = {
   sliding: boolean
 }
 const ringShape = { segments: 16, radius: 5, centerHeight: 3, thickness: 0.135 }
-const visibility = { minCheer: 15, firstGifts: 5, alwaysVisible: [9, 22, 24], cheerPerLayer: 25 }
+const cheerPerLayer = 25
 const handMotion = {
   referenceScale: 0.8,
   zoomShift: 0.14,
@@ -92,14 +91,6 @@ export function createSceneModels(
   const has = (id: string) => state.found.includes(id)
   const hasUpgrade = (id: number) => state.up.includes(id)
 
-  function giftVisible(id: string, x: number, z: number) {
-    const index = Number(id.slice('gift'.length))
-    return (
-      state.cheer[district(x, z)] > visibility.minCheer ||
-      index < visibility.firstGifts ||
-      visibility.alwaysVisible.includes(index)
-    )
-  }
   function refresh() {
     const signatureKey = [
       ...state.cheer,
@@ -111,13 +102,10 @@ export function createSceneModels(
     if (signature === signatureKey) return
     signature = signatureKey
 
-    for (const thing of things)
-      thing.mesh?.setEnabled(
-        !has(thing.id) && (thing.kind !== 'gift' || giftVisible(thing.id, thing.x, thing.z)),
-      )
+    for (const thing of things) thing.mesh?.setEnabled(!has(thing.id))
     world.decor.forEach((group, districtIndex) =>
       group.forEach((mesh, layer) => {
-        const lit = state.cheer[districtIndex] > layer * visibility.cheerPerLayer
+        const lit = state.cheer[districtIndex] > layer * cheerPerLayer
         mesh.setEnabled(lit)
         world.bulbs[districtIndex][layer].setEnabled(lit)
       }),

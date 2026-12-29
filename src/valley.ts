@@ -178,7 +178,6 @@ export const bindings: Record<string, string> = {
   Inventory: 'KeyI',
   Recall: 'KeyT',
   Deposit: 'KeyG',
-  Drop: 'KeyX',
   Pause: 'KeyP',
 }
 export const defaults = {
@@ -258,7 +257,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Yuletide Redistribution',
-    description: 'Swipe three tagged parcels. Return them to the summit vault.',
+    description: 'Swipe three tagged parcels. Bank them at the summit vault.',
     reward: 4,
     objective: 'Collect marked presents',
     steps: 4,
@@ -387,6 +386,7 @@ export function fresh() {
     stored: 0,
     credits: 0,
     cheer: districts.map(() => 100),
+    christmasStolen: false,
     hour: 18.3,
     weather: 0,
     elapsed: 0,
@@ -399,6 +399,7 @@ export function fresh() {
     ].map(([x, z]) => ({ x, z, yaw: 0, hp: 100, load: 0 })),
     up: [] as number[],
     found: [] as string[],
+    giftRespawns: {} as Record<string, number>,
     history: [] as number[],
     best: {} as Record<number, number>,
     job: null as Job | null,

@@ -42,6 +42,7 @@ import type { SoundCue } from './sound'
 import { createSceneModels } from './sceneModels'
 import { activeGoals, objectiveText } from './objectives'
 export type { Goal } from './objectives'
+export const giftRespawnSeconds = 120
 const physicsHz = 120
 const tickSeconds = 1 / physicsHz
 const maxFrameSeconds = 0.1
@@ -174,6 +175,13 @@ const ski = (state: Save) => state.mode === 'Skis' || state.mode === 'Sled'
 const level = (state: Save) => Math.ceil(state.heat)
 export const avg = (state: Save) =>
   round(state.cheer.reduce((sum, cheer) => sum + cheer) / districts.length)
+// A single point left in one district rounds to zero in the patrol calculation.
+const allDistrictsDark = (state: Save) =>
+  districts.every((_, index) => state.cheer[index] === 0)
+export function cheerLabel(state: Save) {
+  const rounded = avg(state)
+  return rounded === 0 && !allDistrictsDark(state) ? '<1%' : rounded + '%'
+}
 export const locked = (state: Save, id: number) =>
   id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount
 export const race = (id: number) => id === Mission.DownhillDash || id === Mission.SlalomSpecial
@@ -183,6 +191,9 @@ export function read(slot = 'auto'): Save | null {
     let val = localStorage.getItem(saveKey + slot)
     if (val) {
       const state: Save = { ...fresh(), ...JSON.parse(val) }
+      // Older saves tracked taken gifts without recording when they were picked up.
+      for (const id of state.found)
+        if (id.startsWith('gift')) state.giftRespawns[id] ??= state.elapsed + giftRespawnSeconds
       state.heat = clamp(Math.ceil(state.heat), 0, maxHeat)
       if (state.search) state.search.peak = Math.ceil(state.search.peak)
       // Reuse legacy parking slots, cargo and the current ride index.
@@ -339,7 +350,16 @@ export function createGame(
   }
   function found(thing: Thing) {
     if (!has(thing.id)) state.found.push(thing.id)
+    if (thing.kind === 'gift') state.giftRespawns[thing.id] = state.elapsed + giftRespawnSeconds
     thing.mesh?.setEnabled(false)
+  }
+  function respawnGifts() {
+    for (const id in state.giftRespawns) {
+      if (state.elapsed < state.giftRespawns[id] || state.job?.done.includes(id)) continue
+      delete state.giftRespawns[id]
+      const index = state.found.indexOf(id)
+      if (index !== -1) state.found.splice(index, 1)
+    }
   }
   const goals = () => activeGoals(state, world)
   const objective = () => objectiveText(state)
@@ -391,6 +411,7 @@ export function createGame(
     if (id === Mission.ChristmasEve) names.push('bulb3', 'star')
     if (id === Mission.Evergreen) names.push('star')
     state.found = state.found.filter((item) => !names.includes(item))
+    for (const id of names) delete state.giftRespawns[id]
     for (let agent of people)
       if (
         (id === Mission.Snowball && agent.kind === 'Patrol') ||
@@ -435,7 +456,7 @@ export function createGame(
         let completionTime = mission.timeLimit - job.time
         state.best[job.id] = min(completionTime, state.best[job.id] ?? Infinity)
       }
-      if (job.id === Mission.LostAndFound) restore(false)
+      if (job.id === Mission.LostAndFound) completeLostAndFound()
       else {
         adjust(state.x, state.z, -14)
         state.cheer = state.cheer.map((cheer) =>
@@ -450,17 +471,10 @@ export function createGame(
       save()
     } else toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
   }
-  function restore(cost = true) {
-    if (cost && !state.stored) {
-      toast('Store a present in the vault first')
-      return
-    }
-    if (cost) state.stored--
+  function completeLostAndFound() {
     state.cheer = state.cheer.map((cheer) => min(100, cheer + 20))
     patrols.clear()
-    state.found = state.found.filter((item) => !/^(bulb|gift|star|man)/.test(item))
-    toast('Gifts returned · All districts +20 cheer')
-    save()
+    state.found = state.found.filter((item) => !/^(bulb|star|man)/.test(item))
   }
   function deposit() {
     let near = dist(state, pt('stash')) < 8
@@ -473,27 +487,12 @@ export function createGame(
         toast('Finish the other objectives before banking gifts')
         return
       }
-      const needed =
-        state.job?.id === Mission.YuletideRedistribution
-          ? 3
-          : state.job?.id === Mission.ChristmasEve
-            ? 1
-            : 0
-      if (needed && storeMax() - state.stored < needed) {
-        toast('Free vault space by returning stored gifts')
-        return
-      }
-      const banked = min(storeMax() - state.stored, state.bag)
-      state.stored += banked
-      state.bag -= banked
+      // Overflow still pays out so a full vault never blocks a delivery.
+      const banked = state.bag
+      state.stored = min(storeMax(), state.stored + banked)
+      state.bag = 0
       state.credits += banked
-      toast(
-        banked
-          ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts'
-          : state.bag
-            ? 'Vault full · Upgrade storage'
-            : 'No gifts to bank',
-      )
+      toast(banked ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts' : 'No gifts to bank')
       if (banked && state.job && goals().some((goal) => goal.id === 'stash')) progress('stash')
       save()
       return
@@ -739,8 +738,8 @@ export function createGame(
     if (!state.hp) busted()
   }
   function busted() {
-    const lost = Math.ceil(state.bag / 2)
-    state.bag -= lost
+    const lost = state.bag
+    state.bag = 0
     state.hp = health.max
     patrols.clear()
     spawn(homePos())
@@ -810,16 +809,6 @@ export function createGame(
     if (key === 'Reload') weapons.refill()
     if (key === 'Interact') near()?.act()
     if (key === 'Deposit') deposit()
-    if (
-      key === 'Drop' &&
-      state.bag > 0 &&
-      state.job?.id !== Mission.YuletideRedistribution &&
-      state.job?.id !== Mission.ChristmasEve
-    ) {
-      state.bag--
-      adjust(state.x, state.z, 5)
-      toast('Gift returned · +5 local cheer')
-    }
   }
   type Ride = Save['cars'][number]
   function rideLift(dt: number) {
@@ -1505,7 +1494,6 @@ export function createGame(
     fail,
     equip,
     trackArmory,
-    restore,
     recall,
     hasUpgrade,
     capacity,
@@ -1521,10 +1509,18 @@ export function createGame(
         step(tickSeconds)
         remainder -= tickSeconds
       }
+      respawnGifts()
       jax.draw()
       visuals(dt)
       prompt = transit ? 'Hop off' : near()?.label || ''
       render.draw(state)
+      // Resolve the last pickup, mission rewards and scenery before pausing.
+      // Also covers older saves that already reached zero.
+      if (!state.christmasStolen && allDistrictsDark(state)) {
+        state.christmasStolen = true
+        save()
+        open('Victory')
+      }
     },
     get status() {
       return {

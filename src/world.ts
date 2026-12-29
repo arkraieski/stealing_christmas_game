@@ -371,31 +371,24 @@ function house(
       wall(x + (side * width) / 2, z, 0.35, depth, color)
       wall(x + (side * (width + 3.6)) / 4, front, (width - 3.6) / 2, 0.35, color)
       geometry.box(x + side * 1.9, y + 1.93, front - 0.22, 0.29, 3.9, 0.5, wood)
-      geometry.box(x + side * (width / 2 - 1), y + 0.49, z, 1, 0.94, depth - 3, wood)
+
+      const shelfX = x + side * (width / 2 - 1)
+      const baseHeight = 0.94
+      const baseTop = y + 0.02 + baseHeight
+      const shelfThickness = 0.093
+      // The larger bottom parcels need more headroom for their bows.
+      const bottomClearance = 1
+      const upperClearance = 0.78
+      geometry.box(shelfX, baseTop - baseHeight / 2, z, 1, baseHeight, depth - 3, wood)
       for (let row = -1; row <= 1; row++)
-        gift(geometry, x + side * (width / 2 - 1), y + 1, z + row * 1.36, 0.75, lights[(row + 2) % 6])
-    }
-    for (let side of [-1, 1]) {
+        gift(geometry, shelfX, baseTop, z + row * 1.36, 0.75, lights[row + 2])
+
+      let shelfTop = baseTop
       for (let index = 0; index < 3; index++) {
-        geometry.box(
-          x + side * (width / 2 - 1),
-          y + 1.6 + index * 0.85,
-          z,
-          1.3,
-          0.093,
-          depth - 3,
-          0xefab6a,
-          0.36,
-        )
+        shelfTop += (index === 0 ? bottomClearance : upperClearance) + shelfThickness
+        geometry.box(shelfX, shelfTop - shelfThickness / 2, z, 1.3, shelfThickness, depth - 3, 0xefab6a, 0.36)
         for (let row = 0; row < 4; row++)
-          gift(
-            geometry,
-            x + side * (width / 2 - 1),
-            y + 1.66 + index * 0.85,
-            z + row * 1.6 - 2.4,
-            0.58,
-            lights[(row + index) % 6],
-          )
+          gift(geometry, shelfX, shelfTop, z + row * 1.6 - 2.4, 0.58, lights[(row + index) % 6])
       }
       geometry.box(x + side * width * 0.316, y + 1.77, front + 0.212, 1.95, 1.8, 0.15, 0xffc75c, 1)
       halo.glow(x + side * width * 0.316, y + 1.8, front + 0.4, 3.9, 0xffaa35)

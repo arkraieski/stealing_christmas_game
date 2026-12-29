@@ -10,7 +10,9 @@ Use Node 22.12+ and a desktop browser with WebGL 2. Run `npm ci` and `npm run de
 
 ## Your first run
 
-Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once your heat drops below three canes to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for workshop bolts.
+Bring all six districts to **0% cheer** to steal Christmas. The first win is saved automatically. Choose **Keep playing** to explore or finish jobs. Raising cheer later keeps your win on record.
+
+Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once your heat drops below three canes to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for one bolt each. Press **Tab → Workshop** or click the bolt balance in the menu to buy permanent upgrades. Racing edges cost 2 bolts, and the Bottomless sack costs 3 and doubles your carrying capacity on foot.
 
 The lift west of the main run goes both ways. The blue park has jumps, the black eastern run starts steep and the purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
 
@@ -27,7 +29,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Snowmobile throttle, steering, brake | W, A/D, Space |
 | Slow down, then reverse the snowmobile | Hold S |
 | Face forward on skis, sled or snowmobile | Middle mouse |
-| Transfer gifts, return one | G, X |
+| Transfer gifts at a snowmobile or bank them at the vault | G |
 | Choose weapon | 1–7 or mouse wheel |
 | Holster or draw last weapon | H |
 | Send Jax to the lair or call him back | J |
@@ -50,7 +52,9 @@ Jax follows you on foot and puts on little skis to keep up at speed. Press J or 
 
 Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. Press T to return to the lodge when safe. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve and restores health at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
 
-The lightning icon counts bolts. Earn them by banking gifts or completing operations, then spend them in the Workshop.
+Each collectible present respawns at its original location after two minutes of active play, even in districts with low cheer. Saves preserve the remaining time. Marked parcels already collected for an active job wait until the job ends.
+
+The lightning icon counts bolts. Banking gifts earns one bolt per gift, even when the vault is full. Excess gifts convert directly to bolts. You can also earn bolts by completing operations. Spend them in the Workshop.
 
 ## Weapons and holiday patrols
 
@@ -63,7 +67,7 @@ Firing a shot or assaulting someone starts a one-cane alert. Additional shots al
 - **Three canes** bring a faster pursuit and a wider search.
 - **Four and five canes** bring backup and an emergency response. Officers spread out and try to intercept your route.
 
-At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Getting busted returns you to the lodge, ends the current job and costs half your loose gifts.
+At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe.
 
 Patrols with sight of you appear red on the minimap. At every tier, heat stays fixed while any officer can see you. Break sight and leave the amber search area. The HUD shows time until clear, and crouching on foot while hidden speeds up the countdown. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
 
@@ -74,7 +78,14 @@ Patrols with sight of you appear red on the minimap. At every tier, heat stays f
 - Use the depot's front entrance. Activate its three switches in the order shown in your HUD. Walk or drive through the open doorway to reach freight.
 - For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages.
 - The locker inside HQ restores ammunition and health. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
-- Break line of sight to evade patrols. Crouch to shed heat more quickly. Defeat costs half of the gifts in your sack. Return stored gifts from Inventory or help with Lost and Found to restore cheer.
+
+## Cheer
+
+Each district starts at 100% cheer. The Operations sidebar shows all six scores and their rounded average. If the average rounds to zero while a district still has cheer, the display reads **<1%**. Decorations switch off in stages at 75%, 50%, 25% and 0%. Fewer revelers gather in Starfall Square as its cheer falls. Every 16 points lost from the valley average adds one officer to the patrol target, up to 11 officers total.
+
+- Taking a present or destroying a snowman costs the district 6 points. Disabling a light relay costs 19.
+- Most jobs cost the district where you finish 14 points plus 3 points in every district. Christmas Eve increases the valley-wide loss to 23.
+- Lost and Found adds 20 points everywhere, clears your wanted level and resets relays, snowmen and the tree topper. It leaves present timers alone.
 
 ## Verification
 
