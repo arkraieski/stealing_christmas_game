@@ -334,6 +334,12 @@ function plantVillageTrees(site: Site) {
   }
 }
 
+function lightBracket(geometry: Geo, anchor: VertexPosition, wallZ: number) {
+  const [x, y, z] = anchor
+  geometry.box(x, y, (wallZ + z) / 2, 0.11, 0.11, abs(wallZ - z) + 0.08, dark)
+  return anchor
+}
+
 function house(
   site: Site,
   x: number,
@@ -450,6 +456,10 @@ function house(
       }
     }
   }
+  const roofOverhang = 0.97
+  const roofEdgeZ = front - roofOverhang
+  const cableZ = roofEdgeZ - 0.07
+  const peakAnchor = lightBracket(geometry, [x, y + height + roof + 0.04, cableZ], roofEdgeZ)
   for (let side of [-1, 1]) {
     const end = z + (side * depth) / 2
     geometry.tri(
@@ -468,18 +478,15 @@ function house(
         z,
         width * 0.56 + 1.82,
         0.49,
-        depth + 1.94,
+        depth + 2 * roofOverhang,
         layer ? snow : wood,
         0,
         angle,
       )
     addWindows(side)
-    stringLights(
-      [x, y + height + roof + 0.04, front - 1.04],
-      [x + side * (width / 2 + 0.55), y + height - 0.18, front - 1.04],
-      Math.ceil(width / 1.45),
-      0.14,
-    )
+    const eaveX = x + side * (width / 2 + 0.55)
+    const eaveAnchor = lightBracket(geometry, [eaveX, y + height - 0.18, cableZ], roofEdgeZ)
+    stringLights(peakAnchor, eaveAnchor, Math.ceil(width / 1.45), 0.14)
   }
   geometry.box(x + width * 0.26, y + height + roof, z + 1, 1, 2.95, 1, wood)
   geometry.box(x + width * 0.26, y + height + roof + 1.5, z + 1, 1.29, 0.22, 1.29, snow)
@@ -543,7 +550,9 @@ function buildLodge(site: Site) {
   geometry.box(0, 118, -325, 20, 0.19, 15, 0xa06745, 0.54)
   geometry.box(0, 124, -325, 20, 0.3, 15, wood)
   geometry.box(0, 118.14, -324, 5, 0.03, 10, 0xad3545)
-  stringLights([-10, 123.5, -317], [10, 123.5, -317], 20, 1.1)
+  const entranceAnchor = (side: number) =>
+    lightBracket(geometry, [side * lodge.halfWidth, 123.5, -317], lodge.floorEdgeZ)
+  stringLights(entranceAnchor(-1), entranceAnchor(1), 20, 1.1)
   return vaultDoor
 }
 
@@ -700,17 +709,21 @@ function buildMarketAndLamps(site: Site) {
     for (let side of [-1, 1]) geometry.box(x + side * 4, 2, z, 0.25, 4, 0.25, wood)
     stringLights([x - 4, 3.62, z - 2.5], [x + 4, 3.62, z - 2.5], 10, 0.2)
   }
-  for (let x of [-24, 25])
-    for (let z of [-38, 4, 41, 80, 121, 163]) {
-      for (let side of [-1, 1]) {
-        let lampX = x + side * 6
-        geometry.cone(lampX, 0, z, 0.19, 5, dark, 0.103)
-        geometry.box(lampX, 5, z, 0.61, 1, 0.61, 0xffc85c, 1)
-        geometry.cone(lampX, 5.5, z, 0.77, 0.61, dark)
-        halo.glow(lampX, 5, z, 3.2, gold)
-        if (z !== 41 && side === 1) stringLights([lampX, 5.34, z], [lampX + 37, 5.34, z], 30, 1.6)
-      }
-    }
+  function streetLamp(x: number, z: number): VertexPosition {
+    const lanternY = 5
+    geometry.cone(x, 0, z, 0.19, lanternY, dark, 0.103)
+    geometry.box(x, lanternY, z, 0.61, 1, 0.61, 0xffc85c, 1)
+    geometry.cone(x, lanternY + 0.5, z, 0.77, 0.61, dark)
+    halo.glow(x, lanternY, z, 3.2, gold)
+    return [x, lanternY + 0.34, z]
+  }
+
+  // Each block spans its own pair of lamps. Leave the row by the Grand Fir open.
+  const litRows = [-38, 4, 80, 121, 163]
+  for (const z of litRows) streetLamp(-30, z)
+  for (const x of [-30, -18, 19, 31]) streetLamp(x, 41)
+  for (const [west, east] of [[-18, 19], [31, 66]])
+    for (const z of litRows) stringLights(streetLamp(west, z), streetLamp(east, z), 30, 1.6)
 }
 
 function buildSquare(site: Site) {
