@@ -14,7 +14,7 @@ try {
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
     const {
-      fresh, run, ops, surface, ground, pt, Mission, Upgrade, Weapon, Weather,
+      fresh, run, ops, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather,
       guns, scopeMagnification, reserveMagazines,
     } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
@@ -102,6 +102,7 @@ try {
     checkGarageBanking()
     checkPatrolSnowmobiles()
     checkNorthStar()
+    checkSnowmanImpacts()
     return { failedMissions, completedDescent }
 
     function checkGarageBanking() {
@@ -1228,6 +1229,53 @@ try {
         if (surface(92 + 49 * Math.sin((z + 42) * 0.037), z) === 'Road')
           throw Error('Road across mountain')
       console.log('Passed low and high-speed snowmobile impacts and road removal')
+    }
+
+    function checkSnowmanImpacts() {
+      stageQuietTown()
+      const [first, second, third] = world.things.filter((thing) => thing.kind === 'man')
+      const neighborhood = district(first.x, first.z)
+      const checkHit = (snowman, expectedCheer) => {
+        if (snowman.mesh.isEnabled() || !player.found.includes(snowman.id))
+          throw Error('Missed snowman ' + snowman.id)
+        if (player.heat !== 1 || player.search?.reason !== 'Snowman vandalism')
+          throw Error('Unreported snowman impact')
+        if (player.cheer[neighborhood] !== expectedCheer)
+          throw Error('Incorrect cheer after hitting ' + snowman.id)
+        game.patrols.clear()
+      }
+
+      mount(first.x, first.z - 5)
+      tick(23)
+      checkHit(first, 94)
+      const readyAt = player.snowmanCheerReadyAt
+      if (Math.abs(readyAt - player.elapsed - 300) > 1) throw Error('Wrong snowman cooldown')
+      game.save()
+      Object.assign(player, read())
+
+      player.elapsed = readyAt - 3
+      Object.assign(player, { x: second.x, z: second.z - 5 })
+      tick(12)
+      checkHit(second, 94)
+      if (first.mesh.isEnabled() || player.snowmanCheerReadyAt !== readyAt)
+        throw Error('Early rebuild or extended cooldown')
+      player.elapsed = readyAt
+      tick()
+      if (!first.mesh.isEnabled() || second.mesh.isEnabled())
+        throw Error('Crushed snowmen should rebuild independently')
+
+      game.start(Mission.GrumpyNeighbor)
+      Object.assign(player, { x: third.x, z: third.z - 5 })
+      for (let frame = 0; frame < 12 && third.mesh.isEnabled(); frame++) tick()
+      checkHit(third, 88)
+      Object.assign(player, { x: first.x, z: first.z - 5 })
+      tick()
+      press('KeyE')
+      tick(12)
+      checkHit(first, 88)
+      if (game.car() || player.job.done.join() !== [third.id, first.id].join())
+        throw Error('Coasting snowmobile should advance Grumpy Neighbor once')
+      console.log('Passed snowman vandalism, shared cooldown, rebuilding and coasting mission credit')
     }
 
     function checkCompanion() {

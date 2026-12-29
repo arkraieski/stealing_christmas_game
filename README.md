@@ -66,7 +66,7 @@ Jax follows you on foot and puts on little skis to keep up at speed. Press J or 
 
 Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. The T shortcut and **Return to lodge** in the pause menu are available only at zero heat. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
 
-Watch the pickup prompt. **Witness nearby** means a civilian or officer can see you. Taking the present triggers one cane. Even unseen, taking **three presents within 45 seconds** trips the parcel alarm. The prompt warns you before the pickup. Witnessed vandalism also triggers one cane. Repeat reports restart the search without adding canes.
+Check your surroundings before taking a present. If a civilian or officer sees the theft, you get one cane. The pickup prompt gives no warning about witnesses. Even unseen, taking **three presents within 45 seconds** trips the parcel alarm. The prompt still warns you before that pickup. Witnessed vandalism also triggers one cane. Repeat reports restart the search without adding canes.
 
 Each collectible present respawns at its original location after two minutes of active play, even in districts with low cheer. Saves preserve the remaining time. Marked parcels already collected for an active job wait until the job ends.
 
@@ -90,7 +90,7 @@ Firing a shot or assaulting someone starts a one-cane alert. Additional shots al
 
 At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe. Death restores health on respawn. Arrest leaves your current health unchanged.
 
-Patrols with sight of you appear red on the minimap. Break sight and stay hidden for **15 seconds per cane**. At one through five canes that takes 15, 30, 45, 60 or 75 seconds. Crouching on foot while hidden speeds the countdown to 10 seconds per cane. The patrol searches the amber area around your last known position. Your wanted level stays at full strength until the timer ends, then all canes clear together. If any officer spots you, the timer starts over. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
+Patrols with sight of you appear red on the minimap. Break sight and stay hidden for **15 seconds per cane**. The wanted bar shows your progress without displaying the seconds left. Crouching on foot while hidden shortens the search to 10 seconds per cane. The patrol searches the amber area around your last known position. Your wanted level stays at full strength until the timer ends, then all canes clear together. If any officer spots you, the timer starts over. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
 
 ## Operations
 
@@ -107,7 +107,8 @@ Patrols with sight of you appear red on the minimap. Break sight and stay hidden
 
 Each district starts at 100% cheer. The Operations sidebar shows all six scores and their rounded average. If the average rounds to zero while a district still has cheer, the display reads **<1%**. Decorations switch off in stages at 75%, 50%, 25% and 0%. Fewer revelers gather in Starfall Square as its cheer falls. Every 16 points lost from the valley average adds one officer to the patrol target, up to 11 officers total.
 
-- Taking a present or destroying a snowman costs the district 6 points. Disabling a light relay costs 19.
+- Taking a present or destroying a snowman on foot costs the district 6 points. Disabling a light relay costs 19.
+- Running over a snowman counts as vandalism, even if your snowmobile is coasting after you jump off. The first hit costs the district 6 points and starts a **five-minute cooldown shared across all snowmen**. Further hits still draw the patrol and count toward Grumpy Neighbor without extending the cooldown. Each crushed snowman rebuilds after five minutes of play. Checkpoints preserve both timers.
 - Most jobs cost the district where you finish 14 points plus 3 points in every district. Christmas Eve increases the valley-wide loss to 23.
 - Lost and Found adds 20 points everywhere, clears your wanted level and resets relays, snowmen and the tree topper. It leaves present timers alone.
 

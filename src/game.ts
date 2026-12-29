@@ -51,6 +51,8 @@ import { createSceneModels } from './sceneModels'
 import { activeGoals, objectiveText } from './objectives'
 export type { Goal } from './objectives'
 export const giftRespawnSeconds = 120
+const snowmanCooldownSeconds = 5 * 60
+const cheerLoss = { present: 6, snowman: 6, relay: 19 }
 const physicsHz = 120
 const tickSeconds = 1 / physicsHz
 const maxFrameSeconds = 0.1
@@ -150,6 +152,7 @@ const impactRules = {
   halfWidth: 0.88,
   above: 1.55,
   below: 1.1,
+  snowmanSpeed: 1,
   injurySpeed: 3,
   lethalSpeed: 8,
   retainedSpeed: 0.84,
@@ -253,6 +256,7 @@ export function createGame(
 ) {
   const { camera } = render,
     { things, walls, people } = world
+  const snowmen = things.filter((thing) => thing.kind === 'man')
   const keys = new Set<string>(),
     pressed = (binding: string) => keys.has(state.settings.keys[binding]),
     rand = Math.random
@@ -421,6 +425,15 @@ export function createGame(
     else if (recent.length >= theft.alarmCount) patrols.incident('Parcel alarm')
     else if (witnessed()) patrols.incident('Present theft witnessed')
   }
+  function recordSnowmanImpact(snowman: Thing) {
+    patrols.incident('Snowman vandalism')
+    const rebuildAt = state.elapsed + snowmanCooldownSeconds
+    state.snowmanRespawns[snowman.id] = rebuildAt
+    // Each snowman rebuilds independently. Only the first hit starts the shared cooldown.
+    if (state.elapsed < state.snowmanCheerReadyAt) return
+    state.snowmanCheerReadyAt = rebuildAt
+    adjust(snowman.x, snowman.z, -cheerLoss.snowman)
+  }
   function vandalism(id: string) {
     if (state.job?.id === Mission.ChristmasEve && id === 'star')
       patrols.incident('Star stolen', alarmTier.star)
@@ -436,10 +449,10 @@ export function createGame(
     }
     thing.mesh?.setEnabled(false)
   }
-  function respawnGifts() {
-    for (const id in state.giftRespawns) {
-      if (state.elapsed < state.giftRespawns[id] || state.job?.done.includes(id)) continue
-      delete state.giftRespawns[id]
+  function respawnItems(timers: Record<string, number>) {
+    for (const id in timers) {
+      if (state.elapsed < timers[id] || state.job?.done.includes(id)) continue
+      delete timers[id]
       const index = state.found.indexOf(id)
       if (index !== -1) state.found.splice(index, 1)
     }
@@ -495,7 +508,10 @@ export function createGame(
     if (id === Mission.ChristmasEve) names.push('bulb3', 'star')
     if (id === Mission.Evergreen) names.push('star')
     state.found = state.found.filter((item) => !names.includes(item))
-    for (const id of names) delete state.giftRespawns[id]
+    for (const id of names) {
+      delete state.giftRespawns[id]
+      delete state.snowmanRespawns[id]
+    }
     for (let agent of people)
       if (
         (id === Mission.Snowball && agent.kind === 'Patrol') ||
@@ -568,6 +584,7 @@ export function createGame(
     state.cheer = state.cheer.map((cheer) => min(100, cheer + 20))
     patrols.clear()
     state.found = state.found.filter((item) => !/^(bulb|star|man)/.test(item))
+    state.snowmanRespawns = {}
   }
   function bankGifts(count: number, source: 'vault' | 'garage') {
     // Overflow still pays out so a full vault never blocks a delivery.
@@ -717,7 +734,7 @@ export function createGame(
     state.mode = 'Drive'
     weapons.reset(holstered)
   }
-  function use(thing: Thing, shot = false) {
+  function use(thing: Thing, source: 'interact' | 'shot' | 'snowmobile' = 'interact') {
     const target = goals().some((goal) => goal.id === thing.id)
     if (has(thing.id)) return
     if (
@@ -746,16 +763,17 @@ export function createGame(
         }
         state.bag++
         equip(holstered)
+        adjust(thing.x, thing.z, -cheerLoss.present)
         toast('Present collected · ' + state.bag + ' in sack')
-      }
-      if (thing.kind === 'sock') {
+      } else if (thing.kind === 'sock') {
         state.credits += 2
         toast(thing.name + ' · +2 bolts')
-      } else {
-        if (thing.kind !== 'gift') vandalism(thing.id)
-        adjust(thing.x, thing.z, thing.kind === 'bulb' ? -19 : -6)
-        panic(thing.x, thing.z)
+      } else if (thing.kind === 'man' && source === 'snowmobile') recordSnowmanImpact(thing)
+      else {
+        vandalism(thing.id)
+        adjust(thing.x, thing.z, thing.kind === 'bulb' ? -cheerLoss.relay : -cheerLoss.snowman)
       }
+      if (thing.kind !== 'sock') panic(thing.x, thing.z)
       found(thing)
       if (target) progress(thing.id)
     } else if (thing.kind === 'gun') {
@@ -794,7 +812,7 @@ export function createGame(
       state.pitch = 0.22
       state.z = transit === 1 ? chairlift.baseZ : chairlift.topZ
     }
-    if (!shot) reach = 0.35
+    if (source === 'interact') reach = 0.35
   }
   function drinkOrder() {
     const { max, drinkCost } = playerHealth
@@ -869,12 +887,8 @@ export function createGame(
           (candidate.kind !== 'gift' || canReachParcel(candidate, candidate.y)),
       )
       .sort((first, second) => dist(state, first) - dist(state, second))[0]
-    if (thing?.kind === 'gift') {
-      const risk = recentThefts().length
-      const warning =
-        risk >= theft.alarmCount - 1 ? ' · Parcel alarm' : witnessed() ? ' · Witness nearby' : ''
-      return { label: thing.name + warning, act: () => use(thing) }
-    }
+    if (thing?.kind === 'gift' && recentThefts().length >= theft.alarmCount - 1)
+      return { label: thing.name + ' · Parcel alarm', act: () => use(thing) }
     if (thing?.id === 'sleighbucks') return drinkOrder()
     if (thing?.id === 'locker')
       return {
@@ -1378,18 +1392,31 @@ export function createGame(
     const forwardZ = cos(ride.yaw)
     const y = ground(ride.x, ride.z) + motion.travel
     let speed = motion.speed
+    function overlaps(dx: number, dz: number, baseY: number) {
+      const along = dx * forwardX + dz * forwardZ
+      const side = dx * forwardZ - dz * forwardX
+      return (
+        abs(along) <= impactRules.halfLength &&
+        abs(side) <= impactRules.halfWidth &&
+        y <= baseY + impactRules.above &&
+        y >= baseY - impactRules.below
+      )
+    }
+    if (speed >= impactRules.snowmanSpeed) {
+      for (const snowman of snowmen) {
+        const dx = snowman.x - ride.x
+        const dz = snowman.z - ride.z
+        if (!overlaps(dx, dz, snowman.y) || dx * motion.vx + dz * motion.vz < 0 || has(snowman.id))
+          continue
+        use(snowman, 'snowmobile')
+        burst(new Vector3(snowman.x, snowman.y + 1, snowman.z), 14)
+        sound('impact', vehicleVolume(ride))
+      }
+    }
     for (const agent of people) {
       const dx = agent.x - ride.x,
         dz = agent.z - ride.z
-      const along = dx * forwardX + dz * forwardZ,
-        side = dx * forwardZ - dz * forwardX
-      if (
-        !agent.mesh.isEnabled() ||
-        abs(along) > impactRules.halfLength ||
-        abs(side) > impactRules.halfWidth ||
-        y > agent.mesh.position.y + impactRules.above ||
-        y < agent.mesh.position.y - impactRules.below
-      ) {
+      if (!agent.mesh.isEnabled() || !overlaps(dx, dz, agent.mesh.position.y)) {
         touching.delete(agent)
         continue
       }
@@ -1434,7 +1461,7 @@ export function createGame(
         dist(thing, point) < radius + 1 &&
         abs(point.y - thing.y - 1.5) < radius + 1.65
       )
-        use(thing, true)
+        use(thing, 'shot')
     sound('impact', clamp(1 - dist(point, state) / 55, 0.12, 1))
     burst(point, 9, particleType.spark)
   }
@@ -1809,7 +1836,8 @@ export function createGame(
         step(tickSeconds)
         remainder -= tickSeconds
       }
-      respawnGifts()
+      respawnItems(state.giftRespawns)
+      respawnItems(state.snowmanRespawns)
       jax.draw()
       visuals(dt)
       prompt = transit ? 'Hop off' : near()?.label || ''

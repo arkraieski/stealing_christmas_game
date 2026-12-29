@@ -439,6 +439,8 @@ export function fresh() {
     up: [] as number[],
     found: [] as string[],
     giftRespawns: {} as Record<string, number>,
+    snowmanRespawns: {} as Record<string, number>,
+    snowmanCheerReadyAt: 0,
     history: [] as number[],
     best: {} as Record<number, number>,
     job: null as Job | null,
