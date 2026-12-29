@@ -27,11 +27,11 @@ import { createGame, type Game, avg, cheerLabel, read, locked, theft } from './g
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
+import { wheelStepPixels } from './weapons'
 
 const timing = { noticeMs: 3200, loadRetryMs: 120, initDelayMs: 150, maxFrameSeconds: 0.086 }
 const titleActions = ['play', 'Controls', 'Settings']
 const settingsKey = 'frost-options'
-const wheelLinePixels = 40
 const snowMotion = {
   pool: 1100,
   menuCount: 95,
@@ -620,18 +620,13 @@ window.onmousemove = (event) => {
   if (!screen && (document.pointerLockElement === canvas || event.target === canvas))
     game.mouse(event.movementX, event.movementY)
 }
-canvas.onwheel = (event) => {
+canvas.onwheel = (event: WheelEvent & { momentum?: boolean }) => {
   if (screen || event.ctrlKey) return
   event.preventDefault()
-  game.wheel(
-    event.deltaY *
-      (event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? wheelLinePixels
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? innerHeight
-          : 1),
-    event.timeStamp,
-  )
+  const pixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
+    ? event.deltaY
+    : Math.sign(event.deltaY) * wheelStepPixels
+  game.wheel(pixels, event.timeStamp, event.momentum)
 }
 document.onpointerlockchange = () => {
   requestingLock = false

@@ -4,7 +4,8 @@ const previewSeconds = 1.48
 const lowerSeconds = 0.092
 const drawSeconds = 0.128
 const reloadSeconds = 1.23
-const scroll = { idleMs: 110, detentPixels: 80, swipePixels: 30 }
+export const wheelStepPixels = 100
+const scroll = { idleMs: 110, swipePixels: 30, fallbackRepeatMs: 350 }
 
 // The save tracks the selected slot. The outgoing model stays visible until
 // fully lowered, even if another selection arrives partway through the switch.
@@ -17,6 +18,7 @@ export class Weapons {
   private queuedReload = false
   pendingShot = false
   private lastScrollMs = -Infinity
+  private nextSwipeMs = 0
   private wheelTravel = 0
   private swipeDirection = 0
   private readonly readyAt = guns.map(() => 0)
@@ -81,38 +83,39 @@ export class Weapons {
     this.wheelTravel = 0
   }
 
-  // Trackpads send decaying deltas. Count one selection per swipe until
-  // direction changes or the input goes idle. Full detents stay independent.
-  private scrollDirection(deltaPixels: number, timeMs: number) {
+  wheel(deltaPixels: number, timeMs: number, momentum?: boolean) {
+    if (momentum) {
+      this.resetSwipe()
+      return
+    }
+    if (!deltaPixels || !this.canSwitch) return
     const direction = Math.sign(deltaPixels)
     const gapMs = timeMs - this.lastScrollMs
     this.lastScrollMs = timeMs
     const reversed = this.swipeDirection * direction < 0 || this.wheelTravel * direction < 0
     if (gapMs > scroll.idleMs || reversed) this.resetSwipe()
-    if (this.swipeDirection) return 0
-    if (!this.wheelTravel && Math.abs(deltaPixels) >= scroll.detentPixels) return direction
+    // Only browsers without a momentum flag need a delay to suppress inertia.
+    const fallback = momentum === undefined
+    if (fallback && this.swipeDirection && timeMs < this.nextSwipeMs) return
 
+    // Start promptly, then advance by distance even if the browser combines
+    // several wheel movements into one event.
+    const threshold = this.swipeDirection && !fallback ? wheelStepPixels : scroll.swipePixels
     this.wheelTravel += deltaPixels
-    if (Math.abs(this.wheelTravel) < scroll.swipePixels) return 0
+    const extra = Math.abs(this.wheelTravel) - threshold
+    if (extra < 0) return
+    const steps = fallback ? 1 : 1 + Math.floor(extra / wheelStepPixels)
     this.swipeDirection = direction
-    this.wheelTravel = 0
-    return direction
-  }
+    this.nextSwipeMs = timeMs + scroll.fallbackRepeatMs
+    this.wheelTravel = fallback ? 0 : direction * (extra % wheelStepPixels)
 
-  wheel(deltaPixels: number, timeMs: number) {
-    if (!deltaPixels || !this.canSwitch) return
-    const direction = this.scrollDirection(deltaPixels, timeMs)
-    if (!direction) return
     const { weapon, owned } = this.state
-    // When holstered, enter the list at the first or last owned slot.
-    let slot = weapon < 0 && direction < 0 ? 0 : weapon
-    for (let checked = 0; checked < guns.length; checked++) {
-      slot = (slot + direction + guns.length) % guns.length
-      if (owned.includes(slot)) {
-        this.select(slot)
-        return
-      }
-    }
+    const slots = guns.map((_, slot) => slot).filter((slot) => owned.includes(slot))
+    if (!slots.length) return
+    // Start just outside the list when drawing from the holster.
+    const start = weapon < 0 && direction < 0 ? 0 : slots.indexOf(weapon)
+    const offset = direction * (steps % slots.length)
+    this.select(slots[(start + offset + slots.length) % slots.length])
   }
 
   get missingRounds() {

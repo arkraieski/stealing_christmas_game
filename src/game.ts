@@ -1807,8 +1807,8 @@ export function createGame(
       }
       if (button === 2) aim = down
     },
-    wheel(delta: number, time = performance.now()) {
-      weapons.wheel(delta, time)
+    wheel(delta: number, time = performance.now(), momentum?: boolean) {
+      weapons.wheel(delta, time, momentum)
     },
   }
 }

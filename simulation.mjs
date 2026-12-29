@@ -673,16 +673,43 @@ try {
         pitch: -0.4,
       })
       tick()
-      game.wheel(-100)
+      let wheelTime = 0
+      function scrollSamples(deltas) {
+        for (const delta of deltas) {
+          game.wheel(delta, wheelTime)
+          wheelTime += 10
+        }
+      }
+      scrollSamples([-100])
       if (player.weapon !== 6) throw Error('Back scroll from holster')
-      game.wheel(100)
+      scrollSamples([126, 99, 83, 55, 31, 16, 8, 4])
       if (player.weapon !== 0) throw Error('Wheel wrap')
-      for (let sample = 0; sample < 24; sample++) game.wheel(9, 2000 + sample * 10)
+      wheelTime += 150
+      scrollSamples(Array(34).fill(9))
       if (player.weapon !== 1) throw Error('Trackpad inertia skipped slots')
-      game.wheel(-100, 2250)
-      if (player.weapon !== 0) throw Error('Wheel reversal')
+      // No pause between events. An ignored sample must not renew the delay.
+      scrollSamples(Array(12).fill(9))
+      if (player.weapon !== Weapon.RibbonRifle) throw Error('Forward scrolling stalled')
+      scrollSamples(Array(4).fill(-9))
+      if (player.weapon !== Weapon.PeppermintPistol) throw Error('Wheel reversal')
+      scrollSamples(Array(42).fill(-9))
+      if (player.weapon !== Weapon.SnowballLauncher) throw Error('Backward scrolling stalled')
+      // Native input can cross two owned slots before the first draw finishes.
+      wheelTime += 150
+      game.wheel(100, wheelTime, false)
+      game.wheel(100, wheelTime + 16, false)
+      if (player.weapon !== Weapon.RibbonRifle) throw Error('Second wheel step blocked')
+      game.wheel(200, wheelTime + 32, true)
+      if (player.weapon !== Weapon.RibbonRifle) throw Error('Momentum changed slot')
+      game.wheel(-200, wheelTime + 48, false)
+      if (player.weapon !== Weapon.SnowballLauncher) throw Error('Combined wheel steps lost')
+      game.wheel(35, wheelTime + 64, false)
+      game.wheel(70, wheelTime + 80, true)
+      game.wheel(35, wheelTime + 96, false)
+      if (player.weapon !== Weapon.RibbonRifle) throw Error('Quick second swipe ignored')
+      wheelTime += 250
       press('Digit2')
-      game.wheel(100)
+      scrollSamples([100])
       if (player.weapon !== 3) throw Error('Wheel not in slot order')
       tick()
       press('Digit2')

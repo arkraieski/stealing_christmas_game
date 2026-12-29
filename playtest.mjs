@@ -129,6 +129,13 @@ async function checkMouseAndWeapons() {
   await page.mouse.wheel(0, 100)
   await page.waitForFunction(() => document.querySelector('#gear').textContent.includes('Peppermint'))
   await shot('switch')
+  // Momentum after the repeat delay must not cause a second selection.
+  await page.locator('#world').evaluate((canvas) => {
+    const tail = new WheelEvent('wheel', { deltaY: 60, cancelable: true })
+    Object.defineProperty(tail, 'momentum', { value: true })
+    canvas.dispatchEvent(tail)
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
   assert.equal(await page.locator('.slot.selected span').textContent(), '2')
   await press('7')
   await page.waitForSelector('.selected.locked')
