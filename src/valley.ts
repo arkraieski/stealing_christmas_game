@@ -116,6 +116,8 @@ export function surface(x: number, z: number) {
         : 'Groomed'
 }
 export const facilityRange = 3.6
+export type TrackedFacility = 'locker' | 'sleighbucks'
+export const playerHealth = { max: 100, drinkCost: 1 }
 // Keep slot numbers stable across saves.
 export const Weapon = {
   SnowballLauncher: 0,
@@ -209,6 +211,7 @@ export const positions: Record<string, [number, number, string]> = {
   mall: [51, 98, 'Wrap Mall'],
   toys: [146, 40, 'Toy depot'],
   station: [95, -19, 'Patrol HQ'],
+  sleighbucks: [50, 24, 'Sleighbucks'],
   auto: [94, 62, 'Garage'],
   ice: [-141, 126, 'Mirror Lake'],
   sled: [-191, 61, 'Sled hill'],
@@ -375,13 +378,13 @@ export function fresh() {
     heading: undefined as number | undefined,
     yaw: 0,
     pitch: 0.225,
-    hp: 100,
+    hp: playerHealth.max,
     comet: false,
     jaxFollowing: true,
     mode: 'Boots',
     ride: -1,
     heat: 0,
-    search: null as null | (Point & { peak: number; time: number; reason: string; severity?: number }),
+    search: null as null | (Point & { time: number; reason: string; severity?: number }),
     bag: 0,
     stored: 0,
     credits: 0,

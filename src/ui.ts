@@ -6,6 +6,7 @@ import {
   type Save,
   ops,
   facilityRange,
+  playerHealth,
   pt,
   round,
   floor,
@@ -100,6 +101,8 @@ function slots(player: Save, locked: number) {
 const kmhPerMeterPerSecond = 3.6
 const tachometer = { idle: 16, range: 66, stepRpm: 100 }
 const radarRefreshSeconds = 0.08
+export const boltBalance = (amount: number) => amount + (amount === 1 ? ' Bolt' : ' Bolts')
+
 export function makeHUD(game: Game) {
   const player = game.state,
     hud = $('#hud')
@@ -142,8 +145,8 @@ export function makeHUD(game: Game) {
           ? 'Patrol closing in'
           : 'Break sight'
         : wanted.hiding
-          ? 'Hiding'
-          : 'Searching'
+          ? 'Hiding · Clear in'
+          : 'Clear in'
     const state = !wanted.spotted ? 'search' : wanted.arrest || wanted.tier >= 2 ? 'danger' : 'watch'
     set(
       '#alert',
@@ -163,7 +166,7 @@ export function makeHUD(game: Game) {
     $('#help').style.visibility = status.preview > 0 ? 'hidden' : ''
     set(
       '#vitals',
-      `<div class="canes">${Array.from({ length: maxHeat }, (_, index) => `<span style="opacity:${index < player.heat ? 1 : 0.29}">${icon('cane')}</span>`).join('')}</div><div class="health">${icon('heart')} ${round(player.hp)} <i style="--hp:${player.hp}%"></i></div><div>${icon('gift')}  ${player.bag}/${game.capacity()} Gifts　${icon('bolt')} ${player.credits} Bolts</div>`,
+      `<div class="canes">${Array.from({ length: maxHeat }, (_, index) => `<span style="opacity:${index < player.heat ? 1 : 0.29}">${icon('cane')}</span>`).join('')}</div><div class="health">${icon('heart')} ${round(player.hp)} <i style="--hp:${player.hp}%"></i></div><div>${icon('gift')}  ${player.bag}/${game.capacity()} Gifts　${icon('bolt')} ${boltBalance(player.credits)}</div>`,
     )
     $('#danger').style.opacity = String(status.flash * 2)
     $('#cross').className = status.fatalHit
@@ -207,7 +210,8 @@ export function makeHUD(game: Game) {
       return `${bind('Forward')} Throttle　${bind('Left')}${bind('Right')} Steer　${bind('Back')} Reverse　${bind('Jump')} Brake　${bind('Interact')} Exit`
     if (sliding)
       return `${bind('Left')}${bind('Right')} Carve　${bind('Back')} Brake　${bind('Jump')} Jump　${bind(player.mode)} Boots　${bind('Pause')} Pause`
-    return `${bind('Skis')} Skis　${bind('Sled')} Sled　${bind('Map')} Map　${bind('Inventory')} Gear　${bind('Jax')} Jax　${bind('Recall')} Lodge　${bind('Pause')} Pause`
+    const lodgeHint = player.heat ? '' : bind('Recall') + ' Lodge　'
+    return `${bind('Skis')} Skis　${bind('Sled')} Sled　${bind('Map')} Map　${bind('Inventory')} Gear　${bind('Jax')} Jax　${lodgeHint}${bind('Pause')} Pause`
   }
 
   function updateGear(status: Status) {
@@ -259,24 +263,27 @@ export function makeHUD(game: Game) {
     if (dist(player, game.jax.pos) < 10 && !status.engine && player.weapon < 0 && status.speed < 7)
       label(game.jax.pos, 'Jax', player.jaxFollowing ? 1.04 : 1.28, false, true)
     if (focus) label(focus, focus.label, 3.3, true)
-    const locker = pt('locker')
-    if (status.trackingArmory && dist(player, locker) > facilityRange)
-      label(locker, 'Armory · Free ammo', 2.65, true)
-
-    for (let item of game.world.things) {
-      if (
-        dist(player, item) < (item.kind === 'door' ? 32 : 19) &&
-        ['facility', 'door', 'lift'].includes(item.kind) &&
-        item.id !== focus?.id &&
-        !(
-          item.id === 'locker' &&
-          (status.trackingArmory || dist(player, locker) < facilityRange || player.z > -317)
-        )
-      )
-        label(item, item.name, item.kind === 'door' ? 3.75 : 2.65, false, item.kind === 'door')
+    const tracked = status.trackedFacility
+    if (tracked && dist(player, pt(tracked)) > facilityRange) {
+      const caption = tracked === 'locker' ? 'Armory · Free ammo' : 'Sleighbucks · Heal'
+      label(pt(tracked), caption, 2.65, true)
     }
-    if (!job && !player.waypoint && !status.trackingArmory && player.z < -200)
-      label(pt('tree'), 'Starfall Square', 79)
+
+    for (const item of game.world.things) {
+      const door = item.kind === 'door'
+      const distance = dist(player, item)
+      if (distance >= (door ? 32 : 19) || item.id === focus?.id || item.id === tracked) continue
+      if (item.id === 'locker' && (distance < facilityRange || player.z > -317)) continue
+      if (item.id === 'sleighbucks') {
+        if (distance > facilityRange && distance < 7)
+          label(item, 'Hot cocoa · ' + playerHealth.drinkCost + ' bolt', 2.55, false, true)
+        continue
+      }
+      if (door && item.id === 'Sleighbucks' && tracked === 'sleighbucks') continue
+      if (door || item.kind === 'facility' || item.kind === 'lift')
+        label(item, item.name, door ? 3.75 : 2.65, false, door)
+    }
+    if (!job && !player.waypoint && !tracked && player.z < -200) label(pt('tree'), 'Starfall Square', 79)
     set('#labels', labels)
   }
   return () => {

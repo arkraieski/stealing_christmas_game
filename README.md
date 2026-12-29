@@ -12,7 +12,7 @@ Use Node 22.12+ and a desktop browser with WebGL 2. Run `npm ci` and `npm run de
 
 Bring all six districts to **0% cheer** to steal Christmas. The first win is saved automatically. Choose **Keep playing** to explore or finish jobs. Raising cheer later keeps your win on record.
 
-Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once your heat drops below three canes to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for one bolt each. Press **Tab → Workshop** or click the bolt balance in the menu to buy permanent upgrades. Racing edges cost 2 bolts, and the Bottomless sack costs 3 and doubles your carrying capacity on foot.
+Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once you have no wanted level to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for one bolt each. Press **Tab → Workshop** or click the bolt balance in the menu to buy permanent upgrades. Racing edges cost 2 bolts, and the Bottomless sack costs 3 and doubles your carrying capacity on foot.
 
 The lift west of the main run goes both ways. The blue park has jumps, the black eastern run starts steep and the purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
 
@@ -35,7 +35,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Send Jax to the lair or call him back | J |
 | Fire, aim, reload | Left mouse, right mouse, R |
 | Operations, map, inventory | Tab, M, I |
-| Return to lodge | T |
+| Return to lodge when clear of the patrol | T |
 | Pause and checkpoints | P or Escape |
 
 Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Press E while moving to jump off. The snowmobile keeps coasting, even through a jump. It can crash, and hitting someone still raises your wanted level. To park, brake to a stop before you exit. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
@@ -48,36 +48,39 @@ Change bindings under Controls. Settings include sound effects volume, render qu
 
 Jax follows you on foot and puts on little skis to keep up at speed. Press J or use Inventory to send him to his bed inside the summit lodge. Use the same control to call him back. The game saves your choice. The mint marker on the map shows his location.
 
-## Free ammunition and health
+## Healing, ammo and bolts
 
-Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. Press T to return to the lodge when safe. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve and restores health at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
+**Sleighbucks** sells hot cocoa for **1 bolt**. Press I and choose **Mark Sleighbucks**, then enter the café east of Starfall Square. Walk up to the green counter and press E to restore all your health. You need zero heat. If you already have full health, you keep your bolt. Health does not regenerate over time.
+
+Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. The T shortcut and **Return to lodge** in the pause menu are available only at zero heat. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
 
 Each collectible present respawns at its original location after two minutes of active play, even in districts with low cheer. Saves preserve the remaining time. Marked parcels already collected for an active job wait until the job ends.
 
-The lightning icon counts bolts. Banking gifts earns one bolt per gift, even when the vault is full. Excess gifts convert directly to bolts. You can also earn bolts by completing operations. Spend them in the Workshop.
+The lightning icon counts bolts. Banking gifts earns one bolt per gift, even when the vault is full. Excess gifts convert directly to bolts. You can also earn bolts by completing operations. Spend them on Workshop upgrades or hot cocoa.
 
 ## Weapons and holiday patrols
 
 Scroll through owned weapons in slot order or press a number. The strip shows each weapon’s magazine and reserve. Switching during a reload cancels it. Selecting the same slot keeps the reload going. A quick click during a draw fires when the new weapon is ready.
 
-Firing a shot or assaulting someone starts a one-cane alert. Additional shots alone cannot raise it. The first fatality triggers an armed pursuit. Further kills build toward the next tier, with more weight for officer deaths and incidents seen by patrols. The threshold increases at higher tiers and partial progress resets when a cane drops. A Ribbon Rifle hit is lethal. Snowmobile collisions start dealing damage at 3 m/s. A direct impact at 8 m/s or above is lethal. Characters respawn after 25 seconds.
+Firing a shot or assaulting someone starts a one-cane alert. Additional shots alone cannot raise it. The first fatality triggers an armed pursuit. Further kills build toward the next tier, with more weight for officer deaths and incidents seen by patrols. The threshold increases at higher tiers. Partial progress toward the next cane stays with you until you escape. A Ribbon Rifle hit is lethal. Snowmobile collisions start dealing damage at 3 m/s. A direct impact at 8 m/s or above is lethal. Characters respawn after 25 seconds.
 
 - **One cane** sends nearby officers to arrest you. They close in without firing.
 - **Two canes** allow patrols to fire when they have a clear shot.
 - **Three canes** bring a faster pursuit and a wider search.
 - **Four and five canes** bring backup and an emergency response. Officers spread out and try to intercept your route.
 
-At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe.
+At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe. Death restores health on respawn. Arrest leaves your current health unchanged.
 
-Patrols with sight of you appear red on the minimap. At every tier, heat stays fixed while any officer can see you. Break sight and leave the amber search area. The HUD shows time until clear, and crouching on foot while hidden speeds up the countdown. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
+Patrols with sight of you appear red on the minimap. Break sight and stay hidden for **15 seconds per cane**. At one through five canes that takes 15, 30, 45, 60 or 75 seconds. Crouching on foot while hidden speeds the countdown to 10 seconds per cane. The patrol searches the amber area around your last known position. Your wanted level stays at full strength until the timer ends, then all canes clear together. If any officer spots you, the timer starts over. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
 
 ## Operations
 
+- Lose the patrol before starting, restarting or replaying a job. You can continue your current job while wanted.
 - Complete five different jobs to open Christmas Eve. Repeat a job to improve your time. Stay below three candy canes for an extra bolt.
 - Gold markers track current targets. Use the wheel over the full map to zoom. A map click places a free-roam pin. Operations take navigation priority. The map shows all remaining targets for a multi-target stage.
 - Use the depot's front entrance. Activate its three switches in the order shown in your HUD. Walk or drive through the open doorway to reach freight.
 - For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages.
-- The locker inside HQ restores ammunition and health. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
+- The locker inside HQ provides free ammunition. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
 
 ## Cheer
 

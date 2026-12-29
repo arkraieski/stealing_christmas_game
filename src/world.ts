@@ -386,7 +386,16 @@ function house(
       let shelfTop = baseTop
       for (let index = 0; index < 3; index++) {
         shelfTop += (index === 0 ? bottomClearance : upperClearance) + shelfThickness
-        geometry.box(shelfX, shelfTop - shelfThickness / 2, z, 1.3, shelfThickness, depth - 3, 0xefab6a, 0.36)
+        geometry.box(
+          shelfX,
+          shelfTop - shelfThickness / 2,
+          z,
+          1.3,
+          shelfThickness,
+          depth - 3,
+          0xefab6a,
+          0.36,
+        )
         for (let row = 0; row < 4; row++)
           gift(geometry, shelfX, shelfTop, z + row * 1.6 - 2.4, 0.58, lights[(row + index) % 6])
       }
@@ -566,6 +575,58 @@ function placeFacilities(site: Site) {
   }
 }
 
+function buildSleighbucksCounter({ place, geometry, obstacle }: Site) {
+  const { x, y, z } = place('sleighbucks', 'facility')
+  const pineGreen = 0x076049
+  const cream = 0xffebc4
+  const counterWidth = 4.6
+  const counterDepth = 1.25
+  const counterTop = y + 1.3
+  geometry.box(x, y + 0.65, z, counterWidth, 1.2, counterDepth, pineGreen, 0.35)
+  geometry.box(x, counterTop - 0.07, z, counterWidth + 0.2, 0.14, counterDepth + 0.15, wood, 0.5)
+  obstacle(x, z, counterWidth, counterDepth, counterTop - y)
+  for (const trim of [0.31, 1.1])
+    geometry.box(x, y + trim, z - counterDepth / 2, counterWidth, 0.04, 0.05, gold, 0.65)
+  // Match the health marker on the map.
+  for (const [width, height] of [
+    [0.55, 0.16],
+    [0.16, 0.55],
+  ])
+    geometry.box(x, y + 0.7, z - counterDepth / 2 - 0.02, width, height, 0.04, cream, 1)
+
+  // Paper cups with green sleeves, cream lids and a striped straw.
+  for (const offset of [-0.72, 0, 0.72]) {
+    const cupX = x + offset
+    geometry.cone(cupX, counterTop, z, 0.155, 0.48, cream, 0.21, 12, 0.65)
+    geometry.cone(cupX, counterTop + 0.1, z, 0.175, 0.23, pineGreen, 0.2, 12, 0.5)
+    geometry.cone(cupX, counterTop + 0.48, z, 0.235, 0.07, cream, 0.215, 12, 0.8)
+    for (let stripe = 0; stripe < 5; stripe++)
+      geometry.cone(
+        cupX,
+        counterTop + 0.55 + stripe * 0.05,
+        z,
+        0.025,
+        0.05,
+        stripe % 2 ? cream : red,
+        0.025,
+        6,
+        0.8,
+      )
+  }
+  for (const side of [-1, 1]) {
+    geometry.box(x + side * 2.1, y + 2.17, z, 0.12, 1.8, 0.12, wood)
+    geometry.box(x + side * 2.1, y + 2.9, z - 0.18, 0.31, 0.32, 0.32, 0xffc75c, 1)
+  }
+  const stripes = 11
+  const stripeWidth = (counterWidth + 0.4) / stripes
+  for (let index = 0; index < stripes; index++) {
+    const stripeX = x + (index - (stripes - 1) / 2) * stripeWidth
+    const color = index % 2 ? cream : pineGreen
+    geometry.box(stripeX, y + 3.21, z, stripeWidth, 0.16, 1.7, color, 0.52)
+    geometry.box(stripeX, y + 3.04, z - 0.8, stripeWidth, 0.28, 0.1, color, 0.52)
+  }
+}
+
 function buildVillage(site: Site) {
   const { random, geometry, obstacle } = site
   for (let x of [-145, -94, -47, 0, 50, 95, 146]) {
@@ -587,8 +648,8 @@ function buildVillage(site: Site) {
             : x === 95
               ? 'Elf Storage'
               : 'Snow Business'
-          : x === 50 && z === 24
-            ? 'Sleighbucks'
+          : x === positions.sleighbucks[0] && z === positions.sleighbucks[1]
+            ? positions.sleighbucks[2]
             : ''
       house(
         site,
@@ -923,6 +984,7 @@ export function build() {
   const vaultDoor = buildLodge(site)
   placeFacilities(site)
   buildVillage(site)
+  buildSleighbucksCounter(site)
   buildMarketAndLamps(site)
   const { topper, coal, starGlow } = buildSquare(site)
   const chairs = buildChairlift(site)

@@ -393,6 +393,11 @@ em {
   display: grid;
   gap: 0.4em;
 }
+.stack button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 .stack button:not(.bright),
 .binds button {
   padding: 0.49em 0.82em;
@@ -856,6 +861,14 @@ header svg {
   padding: 0.42em 1.1em;
 }
 
+.missionLock {
+  color: #ffbd73;
+}
+article .bright:disabled {
+  background: #253e50;
+  color: #a9bfd1;
+  cursor: not-allowed;
+}
 .campaignGoal {
   color: var(--teal);
 }

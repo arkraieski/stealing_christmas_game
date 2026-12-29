@@ -88,6 +88,16 @@ async function checkJaxAndWaypoint() {
   await page.click('[data-do=armory]')
   await page.waitForFunction(() => !document.querySelector('#labels')?.textContent.includes('Free ammo'))
   await press('i')
+  await page.click('[data-do=cocoa]')
+  await page.waitForFunction(() =>
+    document.querySelector('#labels')?.textContent.includes('Sleighbucks'),
+  )
+  await press('i')
+  await page.click('[data-do=cocoa]')
+  await page.waitForFunction(
+    () => !document.querySelector('#labels')?.textContent.includes('Sleighbucks'),
+  )
+  await press('i')
   await page.click('[data-do=jax]')
   await page.getByText('Jax · Following', { exact: false }).first().waitFor()
   await press('Escape')
@@ -151,6 +161,17 @@ async function checkSkiAudio() {
 async function checkCheckpoint() {
   const click = (action) => page.click('[data-do="' + action + '"]')
   await click('Operations')
+  // The earlier shot starts a pursuit. Let it expire in gameplay, never in the menu.
+  if (await page.locator('.missionLock').isVisible()) {
+    assert.equal(await page.locator('[data-do^="job-"]:enabled').count(), 0)
+    await shot('ops-wanted')
+    await press('Escape')
+    await press('q')
+    await page.keyboard.down('v')
+    await page.waitForSelector('#alert .alert', { state: 'hidden', timeout: 60000 })
+    await page.keyboard.up('v')
+    await press('Tab')
+  }
   await shot('ops')
   await click('job-' + downhillDashId)
   await page.locator('#task').getByText('Downhill Dash', { exact: false }).waitFor()
@@ -209,8 +230,49 @@ async function checkArmory() {
       document.querySelector('#toast').textContent.includes('rounds'),
   )
   await shot('refill')
+  assert.match(await page.locator('.health').innerText(), /68/)
   assert.equal(await page.locator('#menu').isVisible(), false)
   await press('p')
+}
+
+async function checkSleighbucks() {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('cafeTest')) return
+    sessionStorage.setItem('cafeTest', '1')
+    const id = 'frostfall-v1auto'
+    const state = JSON.parse(localStorage.getItem(id))
+    Object.assign(state, {
+      x: 50,
+      z: 20.6,
+      yaw: 0,
+      pitch: -0.04,
+      mode: 'Boots',
+      ride: -1,
+      job: null,
+      weapon: -1,
+      hp: 42,
+      credits: 1,
+      heat: 0,
+      search: null,
+    })
+    localStorage.setItem(id, JSON.stringify(state))
+  })
+  await page.reload()
+  await page.click('.primary')
+  await page.waitForFunction(() =>
+    document.querySelector('#interact')?.textContent.includes('Hot cocoa'),
+  )
+  await shot('sleighbucks')
+  await press('e')
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#toast')?.textContent.includes('Full health') &&
+      document.querySelector('.health')?.textContent.includes('100'),
+  )
+  await shot('healed')
+  assert.match(await page.locator('#vitals').innerText(), /0 bolts/i)
+  await press('p')
+  assert.equal(await page.locator('[data-do=home]').isEnabled(), true)
 }
 
 async function checkWanted() {
@@ -251,7 +313,17 @@ async function checkWanted() {
   )
   assert.match(await page.locator('#alert').innerText(), /3\/5/)
   await shot('search')
+  await press('t')
+  await page.waitForFunction(() =>
+    document.querySelector('#toast')?.textContent.includes('Lose the patrol'),
+  )
   await press('p')
+  assert.equal(await page.locator('[data-do=home]').count(), 0)
+  assert.equal(await page.getByRole('button', { name: /Return to lodge/i }).isDisabled(), true)
+  await page.click('[data-do=Operations]')
+  assert.match(await page.locator('.missionLock').innerText(), /Lose the patrol/)
+  assert.equal(await page.locator('[data-do="job-' + downhillDashId + '"]').isDisabled(), true)
+  assert.equal(await page.locator('[data-do^="job-"]:enabled').count(), 0)
 }
 
 async function checkSnowmobile() {
@@ -370,6 +442,7 @@ try {
   await checkSkiAudio()
   await checkCheckpoint()
   await checkArmory()
+  await checkSleighbucks()
   await checkWanted()
   await checkSnowmobile()
   await checkVictoryAndWorkshop()

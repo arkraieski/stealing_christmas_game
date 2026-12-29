@@ -11,6 +11,7 @@ import {
   Upgrade,
   holstered,
   facilityRange,
+  playerHealth,
   districts,
   weatherNames,
   upgrades,
@@ -23,7 +24,7 @@ import {
 import { renderer } from './render'
 import { build } from './world'
 import { createGame, type Game, avg, cheerLabel, read, locked } from './game'
-import { $, logo, key, icon, makeHUD, clock } from './ui'
+import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
 
@@ -187,8 +188,8 @@ function play() {
   canvas.focus()
   game.save()
 }
-const button = (id: string, name: string, style = '') =>
-  `<button data-do="${id}" class="${style}">${name}</button>`
+const button = (id: string, name: string, style = '', disabled = false) =>
+  `<button data-do="${id}" class="${style}"${disabled ? ' disabled' : ''}>${name}</button>`
 const close = () => (active ? play() : open('Title'))
 function title() {
   menu.innerHTML = `<main class="title">${logo()}<nav>
@@ -257,29 +258,48 @@ function controls() {
   )
 }
 function missions() {
+  const wanted = state.heat > 0
+  const instructions = wanted
+    ? '<p class="missionLock">Lose the patrol to start, restart or replay a job. Resume play to escape.</p>'
+    : '<p>Spend bolts on permanent upgrades in the Workshop. Stay below three candy canes for a bonus bolt. Starting a new job replaces the current one.</p>'
   const goal = state.christmasStolen
     ? 'Christmas stolen! You can keep playing and replay any unlocked job.'
     : 'Bring all six districts to 0% cheer to win. Replay jobs to lower cheer across the valley.'
   return (
     `<h2>Operations</h2><p class="campaignGoal">${goal}</p>
-    <p>Spend bolts on permanent upgrades in the Workshop. Stay below three candy canes for a bonus bolt. Starting a new job replaces the current one.</p>` +
+    ${instructions}` +
     ops
       .map((mission, missionId) => {
         const current = state.job?.id === missionId,
           done = state.history.includes(missionId)
-        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} bolts${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${locked(state, missionId) ? '<small>Finish 5 unique jobs</small>' : button('job-' + missionId, current ? 'Restart' : done ? 'Replay' : 'Start', 'bright')}</article>`
+        const action = current ? 'Restart' : done ? 'Replay' : 'Start'
+        const unavailable = locked(state, missionId)
+        const control = unavailable && !wanted
+          ? '<small>Finish 5 unique jobs</small>'
+          : button('job-' + missionId, action, 'bright', unavailable)
+        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} bolts${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${control}</article>`
       })
       .join('')
   )
 }
 function inventory() {
   const atLocker = dist(state, pt('locker')) < facilityRange && !game.car()
+  const atCafe = dist(state, pt('sleighbucks')) < facilityRange && !game.car()
+  const interact = key(state.settings.keys.Interact)
   const directions = atLocker
     ? 'Close Inventory to use the Armory.'
-    : state.heat > 2
-      ? 'Lose the patrol before returning to the summit lodge.'
+    : state.heat
+      ? 'Lose the patrol before using the lodge shortcut.'
       : 'Use ' + key(state.settings.keys.Recall) + ' to return to the lodge. Enter and turn right.'
-  const supply = `<div class="supply"><div><h3>Armory · Free resupply</h3><p>${directions} Press ${key(state.settings.keys.Interact)} to fill every magazine, replenish reserves and heal.</p></div>${atLocker ? '' : button('armory', game.status.trackingArmory ? 'Unmark' : 'Mark Armory', 'bright')}</div>`
+  const { trackedFacility } = game.status
+  const ammoMarker = atLocker
+    ? ''
+    : button('armory', trackedFacility === 'locker' ? 'Unmark' : 'Mark Armory', 'bright')
+  const cafeMarker = atCafe
+    ? ''
+    : button('cocoa', trackedFacility === 'sleighbucks' ? 'Unmark' : 'Mark Sleighbucks', 'bright')
+  const supply = `<div class="supply"><div><h3>Armory · Free ammo</h3><p>${directions} Press ${interact} to refill magazines and reserves.</p></div>${ammoMarker}</div>
+    <div class="supply"><div><h3>Sleighbucks · Hot cocoa · ${playerHealth.drinkCost} bolt</h3><p>Press ${interact} at the counter in town to fully heal. ${state.heat ? 'Lose the patrol first.' : 'You need zero heat.'}</p></div>${cafeMarker}</div>`
   return (
     `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
@@ -335,19 +355,26 @@ function garage() {
   )
 }
 function pause() {
-  return `<h2>Paused</h2><div class="stack">${button('play', 'Resume', 'bright')}${button('Operations', 'Operations')}${button('Map', 'World map')}${button('Settings', 'Settings')}${button('Controls', 'Controls')}${button('save', 'Save checkpoint')}${manual ? button('load', 'Load checkpoint') : ''}${button('home', 'Return to lodge')}${button('quit', 'Save & exit to title')}</div>`
+  const lodgeShortcut = state.heat
+    ? '<button disabled>Return to lodge · Lose the patrol first</button>'
+    : button('home', 'Return to lodge')
+  return `<h2>Paused</h2><div class="stack">${button('play', 'Resume', 'bright')}${button('Operations', 'Operations')}${button('Map', 'World map')}${button('Settings', 'Settings')}${button('Controls', 'Controls')}${button('save', 'Save checkpoint')}${manual ? button('load', 'Load checkpoint') : ''}${lodgeShortcut}${button('quit', 'Save & exit to title')}</div>`
 }
 function sidebar() {
   const tips =
     state.heat > 0
-      ? 'Move away to interrupt an arrest. From two canes, patrols also fire. Break sight and crouch behind cover to lose them faster.'
-      : state.bag > 0
-        ? 'A gift in the vault is worth a bolt. T takes you back to the lodge.'
-        : avg(state) < 51
-          ? 'The square is looking delightfully bleak.'
-          : state.job
-            ? game.objective()
-            : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
+      ? 'Stay hidden to clear all canes. Crouch to speed up the timer. Being spotted resets it.'
+      : state.hp < playerHealth.max
+        ? 'Need health? Open Inventory to mark Sleighbucks. One bolt buys a full heal.'
+        : state.bag > 0
+          ? 'A gift in the vault is worth a bolt. ' +
+            key(state.settings.keys.Recall) +
+            ' takes you back to the lodge.'
+          : avg(state) < 51
+            ? 'The square is looking delightfully bleak.'
+            : state.job
+              ? game.objective()
+              : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
   return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', cheerLabel(state))}${districts.map((name, index) => `<div class="meter">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
 }
 function historyPage() {
@@ -391,7 +418,11 @@ function open(page: string) {
     return
   }
   let small = ['Pause', 'Controls', 'Settings'].includes(page)
-  const balance = button('Workshop', `${icon('bolt')} ${state.credits} Bolts ${icon('arrow')}`, 'boltBalance')
+  const balance = button(
+    'Workshop',
+    `${icon('bolt')} ${boltBalance(state.credits)} ${icon('arrow')}`,
+    'boltBalance',
+  )
   menu.innerHTML = `<section class="console ${small ? 'small' : ''}"><header><b>${small ? 'Grand Theft Christmas' : dist(state, pt('hq')) < 11 ? 'Operations Control' : 'Portable Control'}</b><span>${small ? '' : icon('gift') + ' ' + state.bag + '　' + balance}</span>${button('back', icon('close'))}</header>
  ${small ? '' : '<div class="tabs">' + tabs.map((name) => button(name, name, page === name ? 'on' : '')).join('') + '</div>'}
  <div class="split"><div class="content">${(panels[page] ?? mapPage)()}</div>
@@ -477,8 +508,7 @@ const menuActions: Record<string, (argument: string) => void> = {
     open(screen)
   },
   job(id) {
-    game.start(Number(id))
-    play()
+    if (game.start(Number(id))) play()
   },
   drive(id) {
     if (game.deliver(Number(id))) play()
@@ -488,7 +518,11 @@ const menuActions: Record<string, (argument: string) => void> = {
     open('Inventory')
   },
   armory() {
-    game.trackArmory()
+    game.trackFacility('locker')
+    play()
+  },
+  cocoa() {
+    game.trackFacility('sleighbucks')
     play()
   },
   equip(id) {

@@ -13,7 +13,7 @@ try {
   )
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
-    const { fresh, run, ops, surface, ground, Mission, Upgrade, Weapon, Weather } =
+    const { fresh, run, ops, surface, ground, pt, Mission, Upgrade, Weapon, Weather } =
       await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
@@ -67,7 +67,7 @@ try {
     const officers = world.people.filter((agent) => agent.kind === 'Patrol')
     const officer = officers[0]
     const targets = world.people.filter((agent) => agent.kind === 'Shopkeeper')
-    const { clearSight } = await import('/src/patrol.ts')
+    const { clearSight, Patrol, maxHeat } = await import('/src/patrol.ts')
 
     // The scenarios use one running game. Keep the transitions between them in order.
     checkHorizon()
@@ -80,6 +80,8 @@ try {
     checkDismount()
     checkWeaponSwitching()
     checkHolsterAndArmory()
+    checkSleighbucks()
+    checkEscapeTimers()
     checkLineOfSight()
     checkEscalationAndEscape()
     checkArrest()
@@ -89,7 +91,48 @@ try {
     checkLegacySave()
     checkGiftRespawns()
     checkVictory()
+    checkLocalDialogue()
+    checkWantedMissionLock()
     return { failedMissions, completedDescent }
+
+    function checkWantedMissionLock() {
+      game.recall()
+      Object.assign(player, fresh(), { history: [Mission.DownhillDash], x: 0, z: -25 })
+      game.patrols.gunshot()
+      if (game.start(Mission.DownhillDash) || player.job || player.z !== -25)
+        throw Error('Wanted player started a job or teleported')
+      game.patrols.clear()
+      game.start(Mission.Whiteout)
+      const activeJob = player.job
+      if (!activeJob) throw Error('Could not start a job after escaping')
+      game.patrols.gunshot()
+      for (let tier = 1; tier <= maxHeat; tier++) {
+        player.heat = tier
+        const before = JSON.stringify(player)
+        for (const id of ops.keys()) {
+          if (game.start(id) || player.job !== activeJob || JSON.stringify(player) !== before)
+            throw Error('Wanted job change at tier ' + tier + ' for ' + ops[id].name)
+        }
+      }
+      game.patrols.clear()
+      if (!game.start(Mission.DownhillDash)) throw Error('Replay blocked at zero heat')
+      console.log('Passed mission start, restart and replay restrictions at all wanted levels')
+    }
+
+    function checkLocalDialogue() {
+      game.recall()
+      Object.assign(player, fresh(), { x: 0, z: -310 })
+      Object.assign(targets[0], { x: player.x, z: player.z + 1, down: 0 })
+      const formerRewardInterval = 67
+      player.elapsed = formerRewardInterval - secondsPerTick / 2
+      lastNotice = ''
+      tick()
+      if (lastNotice) throw Error('Unexpected timed notification: ' + lastNotice)
+      press('KeyE')
+      if (!lastNotice.startsWith('Shopkeeper · ') || player.credits !== 0)
+        throw Error('Talking to a local should only show dialogue')
+      console.log('Passed uninterrupted local dialogue without a currency reward')
+    }
 
     function checkHorizon() {
       // A settled bank used to leave a stale up vector, flipping the horizon
@@ -519,12 +562,12 @@ try {
         game.button(0, true)
         game.button(0, false)
         tick(9)
-        if (player.ammo[1] || game.status.trackingArmory) throw Error('Empty weapon pinned the Armory')
+        if (player.ammo[1] || game.status.trackedFacility) throw Error('Empty weapon pinned the Armory')
       }
       game.patrols.clear()
-      game.trackArmory()
+      game.trackFacility('locker')
       game.recall()
-      if (!game.status.trackingArmory) throw Error('Lost requested marker')
+      if (!game.status.trackedFacility) throw Error('Lost requested marker')
       Object.assign(player, { x: -7, z: -319.15, hp: 55 })
       player.ammo[1] = 0
       player.reserve[1] = 0
@@ -532,7 +575,7 @@ try {
       press('KeyR')
       tick()
       const credits = player.credits
-      if (game.status.trackingArmory || !game.status.prompt.includes('Refill'))
+      if (game.status.trackedFacility || !game.status.prompt.includes('Refill'))
         throw Error('Missing Armory prompt')
       press('KeyE')
       tick()
@@ -540,7 +583,7 @@ try {
         player.ammo[1] !== 12 ||
         player.reserve[1] !== 60 ||
         player.ammo[0] !== 8 ||
-        player.hp !== 100 ||
+        player.hp !== 55 ||
         game.status.reload ||
         player.credits !== credits ||
         !lastNotice.includes('rounds')
@@ -549,6 +592,59 @@ try {
       press('KeyE')
       if (!lastNotice.includes('already full')) throw Error('Full ammo notice')
       console.log('Passed explicit draw, holster lock and free resupply')
+    }
+
+    function checkSleighbucks() {
+      tick(180)
+      if (player.hp !== 55) throw Error('Health regenerated without buying a drink')
+      const cafe = pt('sleighbucks')
+      game.trackFacility('sleighbucks')
+      Object.assign(player, { x: cafe.x, z: cafe.z - 2, credits: 0 })
+      tick()
+      press('KeyE')
+      if (
+        game.status.trackedFacility ||
+        player.hp !== 55 ||
+        player.credits ||
+        !lastNotice.includes('Need')
+      )
+        throw Error('Cocoa without a bolt')
+      player.credits = 2
+      game.patrols.gunshot()
+      press('KeyE')
+      if (player.hp !== 55 || player.credits !== 2 || !lastNotice.includes('patrol'))
+        throw Error('Drink sold during pursuit')
+      press('KeyT')
+      if (player.z !== cafe.z - 2 || !player.heat) throw Error('Lodge shortcut during pursuit')
+      game.patrols.clear()
+      press('KeyE')
+      for (const state of [player, read()])
+        if (state.hp !== 100 || state.credits !== 1) throw Error('Full heal and one-bolt charge')
+      press('KeyE')
+      if (player.credits !== 1 || !lastNotice.includes('already full'))
+        throw Error('Charged at full health')
+      press('KeyT')
+      if (player.z > -300) throw Error('Lodge shortcut unavailable after escape')
+      console.log('Passed no regeneration, cocoa pricing, wanted restrictions and purchase autosave')
+    }
+
+    function checkEscapeTimers() {
+      // Isolate the timer from patrol movement. Visibility is exercised in the pursuit scenario.
+      for (let tier = 1; tier <= maxHeat; tier++) {
+        const state = Object.assign(fresh(), { heat: tier })
+        const patrol = new Patrol(state, [], [], () => false)
+        const duration = 15 * tier
+        if (patrol.status.remaining !== duration) throw Error('Wrong escape time at tier ' + tier)
+        for (let second = 1; second < duration; second++) {
+          patrol.update(1, 0, false, 0, true)
+          if (state.heat !== tier || patrol.status.remaining !== duration - second)
+            throw Error('Lost a cane early at tier ' + tier)
+        }
+        patrol.update(1, 0, false, 0, true)
+        if (state.heat || state.search || !patrol.status.cleared || patrol.status.progress !== 0)
+          throw Error('Incomplete escape at tier ' + tier)
+      }
+      console.log('Passed all-or-nothing escape at all five tiers')
     }
 
     function checkLineOfSight() {
@@ -663,7 +759,12 @@ try {
       if (game.status.wanted.remaining >= time) throw Error('Hiding bonus')
       game.save('manual')
       if (read('manual').search.z !== player.search.z) throw Error('Search lost on save')
-      tick(260)
+      const secondsLeft = game.status.wanted.remaining
+      Object.assign(player, read('manual'))
+      tick((secondsLeft - 1) / secondsPerTick)
+      if (player.heat !== maxHeat || game.status.wanted.remaining !== 1)
+        throw Error('Emergency lost strength before escape')
+      tick(1 / secondsPerTick + 1)
       if (player.heat || player.search) throw Error('Failed escape')
       console.log(
         'Passed initial shot, sustained fire, assault, weighted kills, wall cover, sight, reacquisition and escape',
@@ -674,12 +775,12 @@ try {
       for (const agent of world.people) agent.down = 120
       game.stop()
       game.recall()
-      Object.assign(player, fresh(), { x: 0, z: -25, bag: 4, weather: Weather.Clear })
+      Object.assign(player, fresh(), { x: 0, z: -25, bag: 4, hp: 64, weather: Weather.Clear })
       Object.assign(officer, { x: 0, z: -17, down: 0, hp: 2 })
       officer.mesh.rotation.y = Math.PI
       game.patrols.gunshot()
       tick(40)
-      if (!game.status.wanted.arrest || player.hp !== 100 || officer.z > -23)
+      if (!game.status.wanted.arrest || player.hp !== 64 || officer.z > -23)
         throw Error('Failed approach at one cane')
       world.walls.push({ x: 0, z: -24.4, halfWidth: 2, halfDepth: 0.12, topY: 4 })
       tick(4)
@@ -697,6 +798,7 @@ try {
         player.search ||
         player.z > -300 ||
         player.bag !== 0 ||
+        player.hp !== 64 ||
         !lastNotice.includes('Busted · Lost 4 gifts')
       )
         throw Error('No arrest or wrong penalty')

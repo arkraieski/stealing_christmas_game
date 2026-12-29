@@ -34,9 +34,8 @@ const vision = {
 }
 const arrest = { reach: 1.95, handHeight: 0.92, maxSpeed: 2.8, duration: 1.8 }
 const searchRules = {
-  graceSeconds: 3,
-  secondsPerCane: 3.5,
-  hidingRate: 1.65,
+  secondsPerCane: 15,
+  hidingRate: 1.5,
   clearNoticeSeconds: 2.1,
   initialRadius: 4,
   maxRadius: 22,
@@ -81,8 +80,10 @@ const pursuit = {
 const searchRadius = (age: number) =>
   min(searchRules.maxRadius, searchRules.initialRadius + age * searchRules.expansionRate)
 
-function begin(x: number, z: number, peak: number, reason: string) {
-  return { x, z, peak, time: 0, reason, severity: 0 }
+const escapeDuration = (tier: number) => tier * searchRules.secondsPerCane
+
+function begin(x: number, z: number, reason: string) {
+  return { x, z, time: 0, reason, severity: 0 }
 }
 type Blocked = (x: number, z: number, radius: number, height: number) => boolean
 
@@ -135,7 +136,7 @@ export class Patrol {
   private scanIn = 0
   private dispatchIn = 0
   private clearNotice = 0
-  private decayRate = 1
+  private escapeRate = 1
   private readonly officers: Agent[]
   private readonly detours = new WeakMap<Agent, number>()
 
@@ -183,11 +184,12 @@ export class Patrol {
     }
     state.heat = tier
     state.search = {
-      ...begin(state.x, state.z, tier, reason),
+      ...begin(state.x, state.z, reason),
       severity: tier === maxHeat ? 0 : severity,
     }
     if (state.job && tier >= manhuntTier) state.job.pristine = false
     this.clearNotice = 0
+    this.escapeRate = 1
     this.scanIn = 0
   }
 
@@ -197,6 +199,7 @@ export class Patrol {
     this.observers.clear()
     this.arresting = undefined
     this.arrestProgress = 0
+    this.escapeRate = 1
     this.scanIn = this.dispatchIn = 0
     this.clearNotice = 0
   }
@@ -205,8 +208,7 @@ export class Patrol {
     const { heat, search } = this.state
     const tier = Math.ceil(heat)
     const spotted = !!tier && this.observers.size > 0
-    const peak = search?.peak ?? heat
-    const duration = searchRules.graceSeconds + peak * searchRules.secondsPerCane
+    const duration = escapeDuration(tier)
     const elapsed = search?.time ?? 0
     return {
       tier,
@@ -215,9 +217,9 @@ export class Patrol {
       reason: search?.reason ?? '',
       cleared: this.clearNotice > 0,
       radius: searchRadius(elapsed),
-      remaining: max(0, Math.ceil((duration - elapsed) / this.decayRate)),
-      progress: clamp(elapsed / duration),
-      hiding: this.decayRate > 1,
+      remaining: max(0, Math.ceil((duration - elapsed) / this.escapeRate)),
+      progress: duration ? clamp(elapsed / duration) : 0,
+      hiding: this.escapeRate > 1,
     }
   }
 
@@ -317,23 +319,20 @@ export class Patrol {
       return
     }
     const tier = Math.ceil(state.heat)
-    const scene = (state.search ??= begin(state.x, state.z, tier, 'Report received'))
+    const scene = (state.search ??= begin(state.x, state.z, 'Report received'))
     this.scan(dt, tier, targetY, crouch)
     if (this.attemptArrest(dt, speed, grounded)) return true
 
     const seen = this.observers.size > 0
-    this.decayRate = !seen && crouch ? searchRules.hidingRate : 1
+    this.escapeRate = !seen && crouch ? searchRules.hidingRate : 1
     if (seen) {
       scene.x = state.x
       scene.z = state.z
       scene.time = 0
-      scene.peak = tier
     } else {
-      scene.time += dt * this.decayRate
-      const fadingSeconds = max(0, scene.time - searchRules.graceSeconds)
-      state.heat = max(0, Math.ceil(scene.peak - fadingSeconds / searchRules.secondsPerCane))
-      if (state.heat < tier) scene.severity = 0
-      if (!state.heat) {
+      scene.time += dt * this.escapeRate
+      // Keep both pursuit strength and accumulated severity until a complete escape.
+      if (scene.time >= escapeDuration(tier)) {
         this.clear()
         this.clearNotice = searchRules.clearNoticeSeconds
         return

@@ -7,6 +7,9 @@ import {
   Upgrade,
   Weapon,
   facilityRange,
+  type TrackedFacility,
+  playerHealth,
+  positions,
   holstered,
   reserveMagazines,
   pt,
@@ -50,12 +53,9 @@ const tickTolerance = 1e-10
 const arrival = { gate: 6, vehicle: 5, waypoint: 4, parcels: 3 }
 const missionRideIndex = 3
 const finaleUnlockCount = 5
-const health = { max: 100, regenDelay: 6, regenPerSecond: 2.5 }
 const timing = {
   gameHoursPerSecond: 0.014,
   weatherSeconds: 110,
-  boltInterval: 67,
-  boltWindow: 27,
   autosaveSeconds: 9,
 }
 const movement = {
@@ -187,7 +187,7 @@ export function cheerLabel(state: Save) {
   return rounded === 0 && !allDistrictsDark(state) ? '<1%' : rounded + '%'
 }
 export const locked = (state: Save, id: number) =>
-  id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount
+  state.heat > 0 || (id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount)
 export const race = (id: number) => id === Mission.DownhillDash || id === Mission.SlalomSpecial
 export const saveKey = 'frostfall-v1'
 export function read(slot = 'auto'): Save | null {
@@ -199,7 +199,11 @@ export function read(slot = 'auto'): Save | null {
       for (const id of state.found)
         if (id.startsWith('gift')) state.giftRespawns[id] ??= state.elapsed + giftRespawnSeconds
       state.heat = clamp(Math.ceil(state.heat), 0, maxHeat)
-      if (state.search) state.search.peak = Math.ceil(state.search.peak)
+      // Old saves could be partway through cooling down from a higher tier.
+      if (state.search && 'peak' in state.search) {
+        if (state.search.peak !== state.heat) state.search.time = 0
+        delete state.search.peak
+      }
       // Reuse legacy parking slots, cargo and the current ride index.
       state.cars = state.cars.map(({ x, z, yaw, hp, load }) => ({ x, z, yaw, hp, load }))
       return state
@@ -253,9 +257,7 @@ export function createGame(
     eye = 1.73,
     transit = 0,
     prompt = '',
-    trackingArmory = false,
-    boltEventRemaining = 0,
-    regenDelay = 0,
+    trackedFacility: TrackedFacility | null = null,
     bank = 0
   const models = createSceneModels(state, world, camera, weapons)
   const particles: Array<{
@@ -343,8 +345,8 @@ export function createGame(
     return false
   }
   function recall() {
-    if (level(state) >= manhuntTier) {
-      toast('Lose the patrol first')
+    if (state.heat) {
+      toast('Lose the patrol before returning to the lodge')
       return
     }
     if (
@@ -391,7 +393,7 @@ export function createGame(
     save()
   }
   function start(id: number) {
-    if (locked(state, id)) return
+    if (locked(state, id)) return false
     if (state.job?.id === Mission.Whiteout) state.weather = Weather.LightSnow
     if (state.mode === 'Lift') spawn(homePos())
     const mission = ops[id]
@@ -400,7 +402,7 @@ export function createGame(
       step: 0,
       time: mission.timeLimit || 0,
       done: [],
-      pristine: level(state) < manhuntTier,
+      pristine: true,
     }
     if (race(id) || id === Mission.ChristmasEve) {
       spawn(homePos())
@@ -452,6 +454,7 @@ export function createGame(
             : objective()),
     )
     save()
+    return true
   }
   function progress(id: string) {
     let job = state.job
@@ -632,18 +635,8 @@ export function createGame(
     } else if (thing.id === 'stash') deposit()
     else if (thing.id === 'locker') {
       const added = weapons.resupply()
-      const healed = health.max - round(state.hp)
-      state.hp = health.max
-      aim = fire = trackingArmory = false
-      const gains = [
-        added ? '+' + added + ' rounds' : 'Ammo full',
-        healed ? '+' + healed + ' health' : 'Health full',
-      ]
-      toast(
-        added || healed
-          ? 'Armory · ' + gains.join(' · ') + ' · Free'
-          : 'Armory · Ammo and health already full',
-      )
+      aim = fire = false
+      toast(added ? 'Armory · +' + added + ' rounds · Free' : 'Armory · Ammo already full')
       save()
     } else if (thing.kind === 'facility')
       open(
@@ -668,6 +661,26 @@ export function createGame(
       state.z = transit === 1 ? chairlift.baseZ : chairlift.topZ
     }
     if (!shot) reach = 0.35
+  }
+  function drinkOrder() {
+    const { max, drinkCost } = playerHealth
+    const unavailable = state.heat
+      ? 'Lose the patrol first'
+      : state.hp >= max
+        ? 'Health already full'
+        : state.credits < drinkCost
+          ? 'Need ' + drinkCost + ' bolt for cocoa'
+          : ''
+    return {
+      label: 'Sleighbucks · ' + (unavailable || 'Hot cocoa · Full heal · ' + drinkCost + ' bolt'),
+      act() {
+        if (unavailable) return toast('Sleighbucks · ' + unavailable)
+        state.credits -= drinkCost
+        state.hp = max
+        toast('Hot cocoa · Full health · −' + drinkCost + ' bolt')
+        save()
+      },
+    }
   }
   function near() {
     let job = state.job,
@@ -702,12 +715,10 @@ export function createGame(
           dist(state, candidate) < (candidate.kind === 'facility' ? facilityRange : 3),
       )
       .sort((first, second) => dist(state, first) - dist(state, second))[0]
+    if (thing?.id === 'sleighbucks') return drinkOrder()
     if (thing?.id === 'locker')
       return {
-        label:
-          weapons.missingRounds || state.hp < health.max
-            ? 'Armory · Refill ammo & health free'
-            : 'Armory · Ammo & health full',
+        label: weapons.missingRounds ? 'Armory · Refill ammo free' : 'Armory · Ammo full',
         act: () => use(thing),
       }
     if (thing) return { label: thing.name, act: () => use(thing) }
@@ -725,12 +736,6 @@ export function createGame(
       return {
         label: 'Talk to ' + agent.kind.toLowerCase(),
         act: () => {
-          if (boltEventRemaining > 0) {
-            state.credits++
-            boltEventRemaining = 0
-            toast('Found a lost bolt · +1')
-            return
-          }
           toast(
             agent.kind +
               ' · ' +
@@ -764,13 +769,12 @@ export function createGame(
     state.hp = max(0, state.hp - damage)
     flash = 0.35
     shake = 0.29
-    regenDelay = health.regenDelay
     if (!state.hp) busted()
   }
   function busted() {
     const lost = state.bag
     state.bag = 0
-    state.hp = health.max
+    if (!state.hp) state.hp = playerHealth.max
     patrols.clear()
     spawn(homePos())
     fail('Busted')
@@ -797,9 +801,9 @@ export function createGame(
         (ski(state) ? 'A / D carve   S brake   Middle click to face forward' : 'On foot'),
     )
   }
-  function trackArmory() {
-    trackingArmory = !trackingArmory
-    toast(trackingArmory ? 'Armory marked · Inside the summit lodge' : 'Armory marker removed')
+  function trackFacility(id: TrackedFacility) {
+    trackedFacility = trackedFacility === id ? null : id
+    toast(positions[id][2] + (trackedFacility ? ' marked' : ' marker removed'))
   }
   function equip(slot: number) {
     weapons.select(slot)
@@ -1506,7 +1510,8 @@ export function createGame(
   function updateObjectives(dt: number) {
     const job = state.job
     if (job?.time && (job.time -= dt) <= 0) fail('Out of time')
-    if (trackingArmory && dist(state, pt('locker')) < facilityRange && !car()) trackingArmory = false
+    if (trackedFacility && !car() && dist(state, pt(trackedFacility)) < facilityRange)
+      trackedFacility = null
     if (state.waypoint && dist(state, state.waypoint) < arrival.waypoint) state.waypoint = null
     if (!job) return
     for (const goal of goals()) {
@@ -1552,13 +1557,6 @@ export function createGame(
       state.weather = Math.floor(rand() * weatherNames.length)
       toast(weatherNames[state.weather] + ' over Frostfall')
     }
-    if (crossedInterval(timing.boltInterval)) {
-      boltEventRemaining = timing.boltWindow
-      toast('Lost bolt · Talk to a local within ' + timing.boltWindow + ' seconds')
-    }
-    boltEventRemaining -= dt
-    regenDelay -= dt
-    if (regenDelay < 0) state.hp = min(health.max, state.hp + dt * health.regenPerSecond)
     shake = max(0, shake - dt)
     hit = max(0, hit - dt)
     fatalHit = max(0, fatalHit - dt)
@@ -1593,7 +1591,7 @@ export function createGame(
     start,
     fail,
     equip,
-    trackArmory,
+    trackFacility,
     recall,
     hasUpgrade,
     capacity,
@@ -1634,7 +1632,7 @@ export function createGame(
         switching: weapons.swapping,
         wanted: patrols.status,
         prompt,
-        trackingArmory,
+        trackedFacility,
         air,
         fallen,
         scrape,

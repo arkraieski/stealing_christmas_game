@@ -163,27 +163,31 @@ export function map(canvas: HTMLCanvasElement, game: Game, mini = false, view = 
       if (item.mesh?.isEnabled() && (item.kind === 'gift' || game.hasUpgrade(Upgrade.Radar)))
         dot(item.x, item.z, mini ? 1.7 : 2.3, item.kind === 'gift' ? '#ef5473' : '#f6b465')
     const locker = pt('locker')
-    if (!mini || game.status.trackingArmory) {
+    if (!mini || game.status.trackedFacility === 'locker') {
       dot(locker.x, locker.z, mini ? 3.7 : 4.4, '#0c2430')
-      const dx = mini ? 2.5 : 3
-      line(
-        [
-          [locker.x - dx, locker.z],
-          [locker.x + dx, locker.z],
-        ],
-        '#66ffe0',
-        2,
-      )
-      line(
-        [
-          [locker.x, locker.z - dx],
-          [locker.x, locker.z + dx],
-        ],
-        '#66ffe0',
-        2,
-      )
+      dot(locker.x, locker.z, mini ? 2.5 : 3, '#66ffe0')
       if (!mini) text(locker.x - 52, locker.z, 'Armory', '#66ffe0', 8)
     }
+    const cafe = pt('sleighbucks')
+    const plus = mini ? 2.5 : 3
+    dot(cafe.x, cafe.z, plus + 1.5, '#075541')
+    line(
+      [
+        [cafe.x - plus, cafe.z],
+        [cafe.x + plus, cafe.z],
+      ],
+      '#fff4d0',
+      2,
+    )
+    line(
+      [
+        [cafe.x, cafe.z - plus],
+        [cafe.x, cafe.z + plus],
+      ],
+      '#fff4d0',
+      2,
+    )
+    if (!mini) text(cafe.x, cafe.z - 9, 'Sleighbucks', '#89ffe1', 8)
     const dog = game.jax.pos
     dot(dog.x, dog.z, mini ? 2.25 : 3.8, '#0e2733')
     dot(dog.x, dog.z, mini ? 1.55 : 2.7, '#65fed2')
