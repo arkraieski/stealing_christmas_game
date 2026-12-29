@@ -23,7 +23,7 @@ import {
 } from './valley'
 import { renderer } from './render'
 import { build } from './world'
-import { createGame, type Game, avg, cheerLabel, read, locked } from './game'
+import { createGame, type Game, avg, cheerLabel, read, locked, theft } from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
@@ -261,7 +261,7 @@ function missions() {
   const wanted = state.heat > 0
   const instructions = wanted
     ? '<p class="missionLock">Lose the patrol to start, restart or replay a job. Resume play to escape.</p>'
-    : '<p>Spend bolts on permanent upgrades in the Workshop. Stay below three candy canes for a bonus bolt. Starting a new job replaces the current one.</p>'
+    : '<p>Lose the patrol to get paid for criminal jobs. Stay below three canes for a bonus bolt. Starting a job replaces your current one.</p>'
   const goal = state.christmasStolen
     ? 'Christmas stolen! You can keep playing and replay any unlocked job.'
     : 'Bring all six districts to 0% cheer to win. Replay jobs to lower cheer across the valley.'
@@ -304,7 +304,7 @@ function inventory() {
     `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
       state.cars.reduce((total, vehicle) => total + vehicle.load, 0),
-    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes of play.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
+    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes. Witnesses report theft. Taking ${theft.alarmCount} presents in ${theft.windowSeconds} seconds triggers an alarm even without witnesses.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
     guns
       .map((gun, slot) =>
         info(
@@ -336,7 +336,7 @@ function workshop() {
 }
 function garage() {
   return (
-    '<h2>Snowmobile garage</h2><p>Retrieve and repair a snowmobile here. Stored cargo travels with it.</p>' +
+    '<h2>Snowmobile garage</h2><p>Retrieve and repair a snowmobile here. Cargo travels with it. Earlier rides return to their home bays after two minutes away. Your last ride stays put.</p>' +
     state.cars
       .map((vehicle, index) =>
         info(

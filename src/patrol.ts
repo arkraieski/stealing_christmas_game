@@ -5,7 +5,7 @@ import type { Agent, Wall } from './world'
 // A single row defines the response and escalation threshold at each level.
 const levels = [
   { name: 'Clear', sight: 0, response: 0, speed: 0, units: 0, threshold: 0 },
-  { name: 'Alert', sight: 40, response: 45, speed: 3.6, units: 0, threshold: 1 },
+  { name: 'Alert', sight: 40, response: 45, speed: 3.6, units: 1, threshold: 1 },
   { name: 'Pursuit', sight: 43, response: 65, speed: 5.8, units: 1, threshold: 5 },
   { name: 'Manhunt', sight: 48, response: 86, speed: 7.7, units: 2, threshold: 8 },
   { name: 'Backup', sight: 54, response: 126, speed: 9.5, units: 4, threshold: 12 },
@@ -29,6 +29,7 @@ const vision = {
   trackingMinimum: 0.9,
   minRange: 8,
   peripheralRange: 6,
+  civilianRange: 26,
   acquireCosine: 0.26,
   trackCosine: -0.12,
 }
@@ -142,7 +143,7 @@ export class Patrol {
 
   constructor(
     private readonly state: Save,
-    people: Agent[],
+    private readonly people: Agent[],
     private readonly walls: Wall[],
     private readonly blocked: Blocked,
   ) {
@@ -155,6 +156,20 @@ export class Patrol {
 
   removeObserver(officer: Agent) {
     this.observers.delete(officer)
+  }
+
+  witnessed(targetY: number, crouch: boolean) {
+    const tier = max(alertTier, this.state.heat)
+    return this.people.some((agent) => {
+      if (agent.down > 0 || !agent.mesh.isEnabled()) return false
+      return agent.kind === 'Patrol'
+        ? this.sees(agent, tier, targetY, crouch)
+        : this.inView(agent, vision.civilianRange, targetY, crouch)
+    })
+  }
+
+  incident(reason: string, minimumTier = alertTier) {
+    this.report(reason, 0, minimumTier)
   }
 
   gunshot() {
@@ -173,13 +188,17 @@ export class Patrol {
     this.report(reason, killed ? points : 0)
   }
 
-  private report(reason: string, points: number) {
+  private report(reason: string, points: number, minimumTier = alertTier) {
     const state = this.state
     if (!state.heat) this.dispatchIn = backup.firstDelay
     let tier = max(alertTier, Math.ceil(state.heat))
     let severity = (state.search?.severity ?? 0) + points
     if (tier < maxHeat && severity >= levels[tier].threshold) {
       tier++
+      severity = 0
+    }
+    if (tier < minimumTier) {
+      tier = minimumTier
       severity = 0
     }
     state.heat = tier
@@ -224,28 +243,33 @@ export class Patrol {
   }
 
   private sees(officer: Agent, tier: number, targetY: number, crouch: boolean) {
+    return this.inView(officer, levels[tier].sight, targetY, crouch)
+  }
+
+  inView(observer: Agent, sight: number, targetY: number, crouch: boolean) {
     const player = this.state
-    const distance = dist(player, officer)
+    const distance = dist(player, observer)
     const visibility =
       vision.weather[player.weather] *
       (crouch ? vision.crouch : player.mode === 'Drive' ? vision.vehicle : 1)
-    const tracking = this.observers.has(officer)
-    const range = levels[tier].sight * (tracking ? max(vision.trackingMinimum, visibility) : visibility)
+    const tracking = this.observers.has(observer)
+    const range = sight * (tracking ? max(vision.trackingMinimum, visibility) : visibility)
     if (distance > max(vision.minRange, range)) return false
-    const facing = cos(toward(officer, player) - officer.mesh.rotation.y)
+    const facing = cos(toward(observer, player) - observer.mesh.rotation.y)
     if (
       distance > vision.peripheralRange &&
       facing < (tracking ? vision.trackCosine : vision.acquireCosine)
     )
       return false
-    return clearSight(officer, player, targetY, this.walls)
+    return clearSight(observer, player, targetY, this.walls)
   }
 
   // Move a distant unit near the reported incident, never to the player's hiding place.
   private dispatch(tier: number, scene: Point) {
     const player = this.state
     const nearby = this.officers.filter(
-      (unit) => unit.mesh.isEnabled() && dist(unit, scene) < backup.nearbyRadius,
+      (unit) =>
+        unit.mesh.isEnabled() && dist(unit, scene) < min(backup.nearbyRadius, levels[tier].response),
     )
     if (nearby.length >= levels[tier].units) return
     const offscreen = (point: Point) => cos(toward(player, point) - player.yaw) < backup.offscreenCosine
@@ -338,7 +362,7 @@ export class Patrol {
         return
       }
     }
-    if (state.heat >= armedTier && (this.dispatchIn -= dt) <= 0) {
+    if ((this.dispatchIn -= dt) <= 0) {
       this.dispatchIn = tier >= backupTier ? backup.urgentDelay : backup.normalDelay
       this.dispatch(tier, scene)
     }

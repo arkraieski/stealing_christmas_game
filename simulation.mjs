@@ -17,7 +17,8 @@ try {
       await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
-    const { createGame, read, giftRespawnSeconds } = await import('/src/game.ts')
+    const { createGame, read, giftRespawnSeconds, snowmobileReturnSeconds, theft } =
+      await import('/src/game.ts')
     const render = renderer(document.createElement('canvas'))
     render.draw = () => {}
     const world = build(),
@@ -93,7 +94,161 @@ try {
     checkVictory()
     checkLocalDialogue()
     checkWantedMissionLock()
+    checkTheftReports()
+    checkCouriersAndEscape()
+    checkParking()
     return { failedMissions, completedDescent }
+
+    function stageQuietTown() {
+      game.patrols.clear()
+      game.recall()
+      Object.assign(player, fresh(), { x: 0, z: -25, weather: Weather.Clear })
+      for (const agent of world.people) agent.down = 600
+      tick()
+    }
+
+    function checkTheftReports() {
+      const visit = (id) => {
+        const thing = world.things.find((candidate) => candidate.id === id)
+        Object.assign(player, { x: thing.x, z: thing.z })
+        tick()
+      }
+      stageQuietTown()
+      visit('gift15')
+      const witness = targets[0]
+      Object.assign(witness, { x: player.x + 4, z: player.z, down: 0, panic: 0 })
+      const wall = { x: player.x + 2, z: player.z, halfWidth: 0.1, halfDepth: 2, topY: 200 }
+      world.walls.push(wall)
+      player.x += 2.5
+      press('KeyE')
+      if (player.bag || player.recentThefts.length) throw Error('Grabbed a present through a wall')
+      player.x -= 2.5
+      tick()
+      press('KeyE')
+      world.walls.pop()
+      if (player.heat || player.bag !== 1) throw Error('Witness saw theft through wall')
+      witness.down = 600
+      visit('gift0')
+      press('KeyE')
+      if (player.heat) throw Error('Early parcel alarm')
+      game.save()
+      Object.assign(player, read())
+      visit('gift1')
+      if (!game.status.prompt.includes('Parcel alarm')) throw Error('Missing parcel warning')
+      press('KeyE')
+      if (player.heat !== 1 || player.search.reason !== 'Parcel alarm')
+        throw Error('Missing parcel alarm')
+      visit('gift2')
+      press('KeyE')
+      if (player.heat !== 1) throw Error('Repeated theft stacked canes')
+      game.patrols.clear()
+      player.elapsed += theft.windowSeconds + 1
+      visit('gift4')
+      press('KeyE')
+      if (player.heat || player.recentThefts.length !== 1) throw Error('Expired thefts triggered an alarm')
+      for (const observer of [witness, officer]) {
+        stageQuietTown()
+        visit('gift15')
+        Object.assign(observer, { x: player.x + 4, z: player.z, down: 0, panic: 0 })
+        tick()
+        press('KeyE')
+        if (player.heat !== 1 || !player.search.reason.includes('theft'))
+          throw Error('Missing report from ' + observer.kind)
+        game.patrols.clear()
+        visit('man0')
+        Object.assign(observer, { x: player.x + 1, z: player.z, panic: 0 })
+        press('KeyE')
+        if (player.heat !== 1 || !player.search.reason.includes('Vandalism'))
+          throw Error('Missing vandalism report from ' + observer.kind)
+      }
+      stageQuietTown()
+      game.start(Mission.NorthPoleLogistics)
+      visit('switch0')
+      press('KeyE')
+      if (player.heat !== 2 || player.job.step !== 0) throw Error('Depot alarm did not start pursuit')
+      console.log('Passed witnesses, wall cover, rapid theft, vandalism and depot response')
+    }
+
+    function checkCouriersAndEscape() {
+      stageQuietTown()
+      game.start(Mission.ExpressDelivery)
+      const couriers = world.people.filter((agent) => agent.kind === 'Courier')
+      const first = couriers[0]
+      Object.assign(first, { x: player.x, z: player.z + 8, panic: 0 })
+      first.mesh.rotation.y = Math.PI
+      const before = first.z
+      tick(3)
+      if (first.z <= before || !first.panic) throw Error('Approached courier did not flee')
+      first.z = player.z + 4
+      press('KeyE')
+      if (player.job.step) throw Error('Remote courier robbery')
+      first.z = player.z + 1.5
+      world.walls.push({ x: player.x, z: player.z + 0.75, halfDepth: 0.1, halfWidth: 2, topY: 5 })
+      press('KeyE')
+      world.walls.pop()
+      if (player.job.step) throw Error('Courier robbery through a wall')
+      for (const courier of couriers) {
+        Object.assign(courier, { x: player.x, z: player.z + 1 })
+        press('KeyE')
+        if (player.heat !== 1) throw Error('Each robbery should report at one cane')
+      }
+      if (player.bag !== 3 || player.credits || player.history.length || game.goals().length)
+        throw Error('Premature courier payout')
+      Object.assign(player, read())
+      const remaining = player.job.time
+      tick(200)
+      if (player.job?.time !== remaining || player.credits || !player.heat)
+        throw Error('Job clock or payout changed during escape')
+      tick(110)
+      const expected = ops[Mission.ExpressDelivery].reward + 1
+      if (
+        player.job ||
+        player.credits !== expected ||
+        player.history.length !== 1 ||
+        read().credits !== expected
+      )
+        throw Error('Courier reward not granted once on escape')
+      console.log('Passed courier flight, reach, cover, reports, saved escape and delayed payout')
+    }
+
+    function checkParking() {
+      stageQuietTown()
+      const [first, second] = player.cars
+      const home = { x: first.x, z: first.z }
+      Object.assign(first, { x: 0, z: -25, hp: 73, load: 2 })
+      press('KeyE')
+      press('KeyE')
+      player.elapsed += snowmobileReturnSeconds + 1
+      tick(21)
+      if (first.x !== 0 || player.lastRide !== 0) throw Error('Last ride was moved')
+      Object.assign(second, { x: 0, z: 6 })
+      Object.assign(player, { x: second.x, z: second.z })
+      tick()
+      press('KeyE')
+      press('KeyE')
+      if (player.lastRide !== 1 || !first.returnAt) throw Error('No return scheduled after switching')
+      game.save()
+      Object.assign(player, read())
+      Object.assign(player, { x: 30, z: 50, elapsed: first.returnAt - 2 })
+      tick(21)
+      if (player.cars[0].x !== 0) throw Error('Old ride returned early')
+      Object.assign(player, { x: 0, z: -25 })
+      tick(42)
+      if (player.cars[0].x !== 0) throw Error('Old ride vanished beside player')
+      Object.assign(player, { x: 30, z: 50 })
+      tick(21)
+      const parked = player.cars[0]
+      if (
+        parked.x !== home.x ||
+        parked.z !== home.z ||
+        parked.hp !== 73 ||
+        parked.load !== 2 ||
+        player.lastRide !== 1 ||
+        player.cars[1].z !== second.z
+      )
+        throw Error('Incorrect parking reset')
+      console.log('Passed saved parking timer, proximity, protected last ride, cargo and damage')
+    }
 
     function checkWantedMissionLock() {
       game.recall()
@@ -291,6 +446,8 @@ try {
               (candidate) => candidate.id === ['switch1', 'switch2', 'switch0'][player.job.step],
             )
           if (!target) break
+          if (id === Mission.ChristmasEve && player.job.step >= 5 && player.heat !== player.job.step - 3)
+            throw Error('Missing finale escalation at step ' + player.job.step)
           if (id === Mission.ChristmasEve && player.job.step === 4) {
             Object.assign(player, { mode: 'Drive', ride: 3 })
           }
@@ -312,6 +469,19 @@ try {
             press('KeyE')
             tick()
           }
+        }
+        if (player.job?.step === ops[id].steps && player.heat) {
+          if (
+            !ops[id].requiresEscape ||
+            game.goals().length ||
+            !game.objective().includes('Lose the patrol')
+          )
+            throw Error('Missing escape objective ' + ops[id].name)
+          if (player.history.length !== 6) throw Error('Recorded job before escape')
+          if (id === Mission.ChristmasEve && (player.heat !== 4 || player.credits))
+            throw Error('Finale escalated incorrectly or paid early')
+          game.patrols.clear()
+          tick()
         }
         console.log(ops[id].name, player.job?.step ?? 'complete', game.status.prompt, lastNotice)
         if (player.job || player.history.length !== 7) failedMissions.push(id)
@@ -914,6 +1084,7 @@ try {
         throw Error('Independent gift respawn failed')
       collect(first)
       if (player.bag !== 3) throw Error('Respawned present could not be collected')
+      game.patrols.clear()
       game.start(Mission.YuletideRedistribution)
       tick()
       if (second.id in player.giftRespawns || !second.mesh.isEnabled())
@@ -932,6 +1103,7 @@ try {
       game.stop()
       game.recall()
       Object.assign(player, fresh())
+      for (const agent of world.people) agent.down = 120
       // Replay actual jobs from full cheer. Only skip the walks between relays.
       const expectedJobs = Math.ceil(100 / 3)
       for (let completed = 0; completed < expectedJobs; completed++) {

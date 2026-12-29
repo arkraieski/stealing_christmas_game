@@ -247,12 +247,14 @@ type Operation = {
   reward: number
   objective: string
   steps: number
+  requiresEscape?: boolean
   timeLimit?: number
   showTargetAt?: number
 }
 export const ops: readonly Operation[] = [
   {
     name: 'Silent Night',
+    requiresEscape: true,
     description: 'Pull the plugs on three oversized holiday displays.',
     reward: 3,
     objective: 'Unplug displays',
@@ -260,6 +262,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Yuletide Redistribution',
+    requiresEscape: true,
     description: 'Swipe three tagged parcels. Bank them at the summit vault.',
     reward: 4,
     objective: 'Collect marked presents',
@@ -268,6 +271,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Evergreen',
+    requiresEscape: true,
     description: 'Trip both tree relays, then swap the ceremonial star for a lump of coal.',
     reward: 5,
     objective: 'Disable tree relays',
@@ -276,7 +280,8 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Express Delivery',
-    description: 'Catch the three wandering couriers before their tea break.',
+    requiresEscape: true,
+    description: 'Sprint after three couriers or sneak up behind them. Each robbery alerts the patrol.',
     reward: 4,
     objective: 'Intercept couriers',
     steps: 3,
@@ -284,6 +289,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Snowball',
+    requiresEscape: true,
     description: 'Hit three different patrol officers with the snowball launcher.',
     reward: 4,
     objective: 'Tag patrols with snowballs',
@@ -291,7 +297,8 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'North Pole Logistics',
-    description: 'Enter the depot. Follow the wrapping line code, then grab the freight.',
+    requiresEscape: true,
+    description: 'Follow the wrapping line code and grab the freight. A wrong switch brings two canes.',
     reward: 5,
     objective: 'Code · Blue → Gold → Red',
     steps: 4,
@@ -299,6 +306,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Grumpy Neighbor',
+    requiresEscape: true,
     description: 'Unbuild the snowmen on Holly Heights. Repeat as needed.',
     reward: 2,
     objective: 'Flatten snowmen',
@@ -314,6 +322,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Sleigh Ride',
+    requiresEscape: true,
     description: 'Collect three freight parcels by snowmobile and return to the garage.',
     reward: 5,
     objective: 'Collect cargo by snowmobile',
@@ -323,6 +332,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Whiteout',
+    requiresEscape: true,
     description: 'Jam the lake beacons in a blizzard.',
     reward: 4,
     objective: 'Disable lake beacons',
@@ -338,7 +348,9 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Christmas Eve',
-    description: 'Race down Frostpeak, hijack freight, cut the square lights and escape with the loot.',
+    requiresEscape: true,
+    description:
+      'Hijack freight, cut the lights and steal the star. The patrol response builds to four canes.',
     reward: 10,
     objective: 'Ski or sled through gates',
     steps: 8,
@@ -370,7 +382,23 @@ export const ops: readonly Operation[] = [
     timeLimit: 95,
   },
 ]
-export type Job = { id: number; step: number; done: string[]; time: number; pristine: boolean }
+export type Job = {
+  id: number
+  step: number
+  done: string[]
+  time: number
+  pristine: boolean
+  finish?: Point
+  vaultPayout?: number
+}
+export const awaitingEscape = (job: Job) => job.step >= ops[job.id].steps
+export const snowmobileHomes = [
+  { x: 14, z: -310 },
+  { x: 98, z: 54 },
+  { x: -78, z: 66 },
+  { x: 28, z: -31 },
+]
+
 export function fresh() {
   return {
     x: 0,
@@ -394,12 +422,15 @@ export function fresh() {
     weather: 0,
     elapsed: 0,
     // Preserve the save key and mission mount index from the mixed fleet.
-    cars: [
-      [14, -310],
-      [98, 54],
-      [-78, 66],
-      [28, -31],
-    ].map(([x, z]) => ({ x, z, yaw: 0, hp: 100, load: 0 })),
+    lastRide: -1,
+    cars: snowmobileHomes.map((home) => ({
+      ...home,
+      yaw: 0,
+      hp: 100,
+      load: 0,
+      returnAt: null as number | null,
+    })),
+    recentThefts: [] as number[],
     up: [] as number[],
     found: [] as string[],
     giftRespawns: {} as Record<string, number>,

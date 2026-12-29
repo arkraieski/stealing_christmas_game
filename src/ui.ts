@@ -4,6 +4,7 @@ import { tiers, maxHeat } from './patrol'
 import { cheerLabel, type Game } from './game'
 import {
   type Save,
+  awaitingEscape,
   ops,
   facilityRange,
   playerHealth,
@@ -122,17 +123,18 @@ export function makeHUD(game: Game) {
   function updateTask() {
     const job = player.job
     const operation = job ? ops[job.id] : undefined
+    const escaping = job && awaitingEscape(job)
     const freeRoam = !job && !player.waypoint
     const objective = freeRoam
       ? player.christmasStolen
         ? 'Christmas stolen · Free roam'
         : 'Global cheer ' + cheerLabel(player) + ' · Reach 0% to win'
-      : job && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
+      : job && !escaping && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
         ? game.goals()[0]?.label
         : game.objective()
     set(
       '#task',
-      `<b>${bind('Operations')} ${operation?.name ?? 'Operations'} ${job?.time ? ' · ' + Math.ceil(job.time) + 's' : ''}</b><div>${objective}</div>`,
+      `<b>${bind('Operations')} ${operation?.name ?? 'Operations'} ${job?.time && !escaping ? ' · ' + Math.ceil(job.time) + 's' : ''}</b><div>${objective}</div>`,
     )
   }
 

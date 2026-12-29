@@ -1,5 +1,8 @@
 import {
   type Save,
+  type Job,
+  awaitingEscape,
+  snowmobileHomes,
   districts,
   chairlift,
   ops,
@@ -32,12 +35,12 @@ import {
   Weather,
   weatherNames,
 } from './valley'
-import { updatePopulation, moveAgent } from './agents'
+import { updatePopulation, moveAgent, warnCouriers } from './agents'
 import { createCollisionMap } from './collision'
 import { type World, type Thing, type Agent } from './world'
 import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
 import { glide, tangentSpeed, crossesLip } from './ski'
-import { Patrol, maxHeat, manhuntTier } from './patrol'
+import { Patrol, maxHeat, manhuntTier, clearSight } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
 import { Snowmobile } from './snowmobile'
@@ -52,6 +55,10 @@ const maxFrameSeconds = 0.1
 const tickTolerance = 1e-10
 const arrival = { gate: 6, vehicle: 5, waypoint: 4, parcels: 3 }
 const missionRideIndex = 3
+export const theft = { windowSeconds: 45, alarmCount: 3, courierReach: 1.8, parcelHeight: 1 }
+const alarmTier = { depot: 2, freight: 2, blackout: 3, star: 4 }
+export const snowmobileReturnSeconds = 120
+const parking = { playerClearance: 30, bayClearance: 2.2, checkSeconds: 1 }
 const finaleUnlockCount = 5
 const timing = {
   gameHoursPerSecond: 0.014,
@@ -205,7 +212,19 @@ export function read(slot = 'auto'): Save | null {
         delete state.search.peak
       }
       // Reuse legacy parking slots, cargo and the current ride index.
-      state.cars = state.cars.map(({ x, z, yaw, hp, load }) => ({ x, z, yaw, hp, load }))
+      if (state.ride >= 0) state.lastRide = state.ride
+      state.cars = state.cars.map(({ x, z, yaw, hp, load, returnAt }, index) => {
+        const home = snowmobileHomes[index]
+        const parked = index === state.lastRide || (x === home.x && z === home.z && !yaw)
+        return {
+          x,
+          z,
+          yaw,
+          hp,
+          load,
+          returnAt: parked ? null : (returnAt ?? state.elapsed + snowmobileReturnSeconds),
+        }
+      })
       return state
     }
   } catch {}
@@ -370,9 +389,36 @@ export function createGame(
   function panic(x = state.x, z = state.z) {
     for (let agent of people) if (agent.kind !== 'Patrol' && dist(agent, { x, z }) < 22) agent.panic = 5
   }
+  const crouching = () => state.mode === 'Boots' && pressed('Crouch') && !air
+  const targetHeight = () => bodyHeight() + (crouching() ? view.crouched : eye)
+  function witnessed() {
+    return patrols.witnessed(targetHeight(), crouching())
+  }
+  const recentThefts = () =>
+    state.recentThefts.filter((time) => state.elapsed - time <= theft.windowSeconds)
+  function recordTheft(thing: Thing) {
+    const recent = recentThefts()
+    recent.push(state.elapsed)
+    if (recent.length > theft.alarmCount) recent.shift()
+    state.recentThefts = recent
+    if (thing.id === 'gift3' && state.job?.id === Mission.ChristmasEve)
+      patrols.incident('Freight hijacked', alarmTier.freight)
+    else if (recent.length >= theft.alarmCount) patrols.incident('Parcel alarm')
+    else if (witnessed()) patrols.incident('Present theft witnessed')
+  }
+  function vandalism(id: string) {
+    if (state.job?.id === Mission.ChristmasEve && id === 'star')
+      patrols.incident('Star stolen', alarmTier.star)
+    else if (state.job?.id === Mission.ChristmasEve && id === 'bulb3')
+      patrols.incident('Blackout alarm', alarmTier.blackout)
+    else if (witnessed()) patrols.incident('Vandalism witnessed')
+  }
   function found(thing: Thing) {
     if (!has(thing.id)) state.found.push(thing.id)
-    if (thing.kind === 'gift') state.giftRespawns[thing.id] = state.elapsed + giftRespawnSeconds
+    if (thing.kind === 'gift') {
+      state.giftRespawns[thing.id] = state.elapsed + giftRespawnSeconds
+      recordTheft(thing)
+    }
     thing.mesh?.setEnabled(false)
   }
   function respawnGifts() {
@@ -458,12 +504,13 @@ export function createGame(
   }
   function progress(id: string) {
     let job = state.job
-    if (!job) return
+    if (!job || awaitingEscape(job)) return
     if (job.id === Mission.NorthPoleLogistics && job.step < 3) {
       if (id !== ['switch1', 'switch2', 'switch0'][job.step]) {
         job.step = 0
         job.done = []
-        toast('Alarm! Try blue → gold → red')
+        patrols.incident('Depot alarm', alarmTier.depot)
+        toast('Depot alarm · Try blue → gold → red')
         panic()
         return
       }
@@ -472,28 +519,35 @@ export function createGame(
     job.step++
     reach = 0.34
     const mission = ops[job.id]
-    if (job.step >= mission.steps) {
-      let earned = mission.reward + +job.pristine
-      state.credits += earned
-      state.history.push(job.id)
-      if (mission.timeLimit) {
-        let completionTime = mission.timeLimit - job.time
-        state.best[job.id] = min(completionTime, state.best[job.id] ?? Infinity)
-      }
-      if (job.id === Mission.LostAndFound) completeLostAndFound()
-      else {
-        adjust(state.x, state.z, -14)
-        state.cheer = state.cheer.map((cheer) =>
-          max(0, cheer - (job.id === Mission.ChristmasEve ? 23 : 3)),
-        )
-      }
-      if (job.id === Mission.Whiteout) state.weather = Weather.LightSnow
-      state.job = null
-      toast(
-        mission.name + ' complete!  +' + earned + ' bolts' + (job.pristine ? ' · Clean getaway' : ''),
-      )
+    if (job.step < mission.steps) {
+      toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
+    } else if (mission.requiresEscape && state.heat) {
+      job.finish = { x: state.x, z: state.z }
+      toast('Objectives complete · Lose the patrol to get paid')
       save()
-    } else toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
+    } else completeJob(job)
+  }
+  function completeJob(job: Job) {
+    const mission = ops[job.id]
+    const earned = mission.reward + Number(job.pristine) + (job.vaultPayout ?? 0)
+    state.credits += earned
+    state.history.push(job.id)
+    if (mission.timeLimit) {
+      const completionTime = mission.timeLimit - job.time
+      state.best[job.id] = min(completionTime, state.best[job.id] ?? Infinity)
+    }
+    if (job.id === Mission.LostAndFound) completeLostAndFound()
+    else {
+      const finish = job.finish ?? state
+      adjust(finish.x, finish.z, -14)
+      state.cheer = state.cheer.map((cheer) =>
+        max(0, cheer - (job.id === Mission.ChristmasEve ? 23 : 3)),
+      )
+    }
+    if (job.id === Mission.Whiteout) state.weather = Weather.LightSnow
+    state.job = null
+    toast(mission.name + ' complete!  +' + earned + ' bolts' + (job.pristine ? ' · Clean getaway' : ''))
+    save()
   }
   function completeLostAndFound() {
     state.cheer = state.cheer.map((cheer) => min(100, cheer + 20))
@@ -515,9 +569,13 @@ export function createGame(
       const banked = state.bag
       state.stored = min(storeMax(), state.stored + banked)
       state.bag = 0
-      state.credits += banked
-      toast(banked ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts' : 'No gifts to bank')
-      if (banked && state.job && goals().some((goal) => goal.id === 'stash')) progress('stash')
+      if (banked && state.job && goals().some((goal) => goal.id === 'stash')) {
+        state.job.vaultPayout = banked
+        progress('stash')
+      } else {
+        state.credits += banked
+        toast(banked ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts' : 'No gifts to bank')
+      }
       save()
       return
     }
@@ -544,14 +602,34 @@ export function createGame(
     }
     toast('Snowmobile cargo  ' + vehicle.load + ' / ' + cargoLimit() + ' · Sack  ' + state.bag)
   }
+  function returnUnusedSnowmobiles() {
+    state.cars.forEach((vehicle, index) => {
+      if (index === state.ride || index === state.lastRide || coasting.has(vehicle)) return
+      if (vehicle.returnAt === null || vehicle.returnAt > state.elapsed) return
+      const home = snowmobileHomes[index]
+      if (dist(state, vehicle) < parking.playerClearance || dist(state, home) < parking.playerClearance)
+        return
+      if (state.cars.some((other) => other !== vehicle && dist(other, home) < parking.bayClearance))
+        return
+      Object.assign(vehicle, home, { yaw: 0, returnAt: null })
+    })
+  }
+
   function deliver(vehicleIndex: number) {
-    let vehicle = state.cars[vehicleIndex]
-    let hill = dist(state, pt('garage')) < 5,
-      x = hill ? 14 : 98,
-      z = hill ? -310 : 54
-    if (state.cars.some((parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < 2.2)) {
+    const vehicle = state.cars[vehicleIndex]
+    const hill = dist(state, pt('garage')) < 5
+    let { x, z } = snowmobileHomes[hill ? 0 : 1]
+    if (
+      state.cars.some(
+        (parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < parking.bayClearance,
+      )
+    ) {
       x += 5
-      if (state.cars.some((parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < 2.2)) {
+      if (
+        state.cars.some(
+          (parked, slot) => vehicleIndex !== slot && dist(parked, { x, z }) < parking.bayClearance,
+        )
+      ) {
         toast('Move a parked snowmobile to clear the bay')
         return false
       }
@@ -577,6 +655,12 @@ export function createGame(
       vz = motor.vz
       speed = motor.speed
     }
+    if (state.lastRide !== vehicleIndex) {
+      const previous = state.cars[state.lastRide]
+      if (previous) previous.returnAt = state.elapsed + snowmobileReturnSeconds
+    }
+    state.lastRide = vehicleIndex
+    vehicle.returnAt = null
     state.ride = vehicleIndex
     state.x = vehicle.x
     state.z = vehicle.z
@@ -619,6 +703,7 @@ export function createGame(
         state.credits += 2
         toast(thing.name + ' · +2 bolts')
       } else {
+        if (thing.kind !== 'gift') vandalism(thing.id)
         adjust(thing.x, thing.z, thing.kind === 'bulb' ? -19 : -6)
         panic(thing.x, thing.z)
       }
@@ -682,39 +767,65 @@ export function createGame(
       },
     }
   }
+  function canReachParcel(point: Point, floor: number) {
+    const playerEye = targetHeight() - ground(state.x, state.z)
+    return clearSight(state, point, floor + theft.parcelHeight, walls, playerEye)
+  }
+  function withinReachOfCourier(goal: Point) {
+    const floor = ground(goal.x, goal.z)
+    return (
+      dist(state, goal) <= theft.courierReach &&
+      abs(bodyHeight() - floor) <= theft.courierReach &&
+      canReachParcel(goal, floor)
+    )
+  }
   function near() {
-    let job = state.job,
-      goal = goals().find((goal) => dist(state, goal) < 4.5)
+    const job = state.job
+    const goal = goals().find((candidate) =>
+      job?.id === Mission.ExpressDelivery
+        ? withinReachOfCourier(candidate)
+        : dist(state, candidate) < 4.5,
+    )
     if (goal && ['star', 'market'].includes(goal.id) && !car())
       return {
         label: goal.label,
         act: () => {
           if (goal.id === 'star') {
             state.found.push('star')
+            vandalism(goal.id)
             panic()
           }
           progress(goal.id)
         },
       }
     if (car()) return { label: 'Exit Snowmobile', act: leave }
-    if (goal && job?.id === Mission.ExpressDelivery)
+    if (goal && job?.id === Mission.ExpressDelivery) {
       return {
-        label: 'Snatch delivery',
+        label: 'Snatch delivery · Alerts patrol',
         act: () => {
+          patrols.incident('Courier robbery')
           state.bag++
           panic()
           progress(goal.id)
         },
       }
+    }
     let thing = things
       .filter(
         (candidate) =>
           !has(candidate.id) &&
           candidate.kind !== 'door' &&
           (!candidate.mesh || candidate.mesh.isEnabled()) &&
-          dist(state, candidate) < (candidate.kind === 'facility' ? facilityRange : 3),
+          dist(state, candidate) < (candidate.kind === 'facility' ? facilityRange : 3) &&
+          (candidate.kind !== 'gift' || canReachParcel(candidate, candidate.y)),
       )
       .sort((first, second) => dist(state, first) - dist(state, second))[0]
+    if (thing?.kind === 'gift') {
+      const risk = recentThefts().length
+      const warning =
+        risk >= theft.alarmCount - 1 ? ' · Parcel alarm' : witnessed() ? ' · Witness nearby' : ''
+      return { label: thing.name + warning, act: () => use(thing) }
+    }
     if (thing?.id === 'sleighbucks') return drinkOrder()
     if (thing?.id === 'locker')
       return {
@@ -730,7 +841,10 @@ export function createGame(
       }
     let agent = people.find(
       (agent) =>
-        agent.mesh.isEnabled() && !(state.heat && agent.kind === 'Patrol') && dist(state, agent) < 2.4,
+        agent.mesh.isEnabled() &&
+        !(state.heat && agent.kind === 'Patrol') &&
+        !(job?.id === Mission.ExpressDelivery && agent.kind === 'Courier') &&
+        dist(state, agent) < 2.4,
     )
     if (agent)
       return {
@@ -1428,12 +1542,13 @@ export function createGame(
 
   const movementContext = { state, patrols, blocked, random: rand }
   function updateAgents(dt: number) {
-    const tier = level(state),
-      crouch = state.mode === 'Boots' && pressed('Crouch') && !air
-    const targetY = bodyHeight() + (crouch ? view.crouched : eye)
+    const tier = level(state)
+    const crouch = crouching()
+    const targetY = targetHeight()
 
     // Respawns and visibility must settle before officers scan for the player.
     updatePopulation(people, state, tier, avg(state), dt)
+    warnCouriers(people, movementContext, targetY, crouch)
     if (patrols.update(dt, targetY, crouch, speed, !transit && !air)) {
       busted()
       return
@@ -1509,11 +1624,15 @@ export function createGame(
 
   function updateObjectives(dt: number) {
     const job = state.job
-    if (job?.time && (job.time -= dt) <= 0) fail('Out of time')
     if (trackedFacility && !car() && dist(state, pt(trackedFacility)) < facilityRange)
       trackedFacility = null
     if (state.waypoint && dist(state, state.waypoint) < arrival.waypoint) state.waypoint = null
     if (!job) return
+    if (awaitingEscape(job)) {
+      if (!state.heat) completeJob(job)
+      return
+    }
+    if (job.time && (job.time -= dt) <= 0) return fail('Out of time')
     for (const goal of goals()) {
       if (!goal.auto) continue
       const gate = goal.id === 'gate'
@@ -1572,6 +1691,7 @@ export function createGame(
     updateAgents(dt)
     combat(dt)
     updateObjectives(dt)
+    if (crossedInterval(parking.checkSeconds)) returnUnusedSnowmobiles()
     if (crossedInterval(timing.autosaveSeconds)) save()
   }
   if (state.mode === 'Lift') spawn(homePos())

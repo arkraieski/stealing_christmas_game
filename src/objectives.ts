@@ -1,4 +1,4 @@
-import { type Save, type Point, ops, Mission, pt, sin, cos, PI, run } from './valley'
+import { type Save, type Point, awaitingEscape, ops, Mission, pt, sin, cos, PI, run } from './valley'
 import type { World } from './world'
 
 export type Goal = Point & { label: string; id: string; auto?: boolean }
@@ -8,6 +8,7 @@ const targets = (prefix: string, count: number) =>
 export function activeGoals(state: Save, { things, people }: World): Goal[] {
   const job = state.job
   if (!job) return state.waypoint ? [{ ...state.waypoint, id: 'pin', label: 'Waypoint' }] : []
+  if (awaitingEscape(job)) return []
   const { id, step, done } = job
   function target(name: string, label: string, auto = false) {
     const location = things.find((thing) => thing.id === name) || pt(name)
@@ -94,6 +95,7 @@ export function activeGoals(state: Save, { things, people }: World): Goal[] {
 export function objectiveText(state: Save) {
   const job = state.job
   if (!job) return state.waypoint ? 'Follow your waypoint' : 'Open operations to pick a job'
+  if (awaitingEscape(job)) return 'Lose the patrol to get paid'
   const mission = ops[job.id]
   if (job.id === Mission.NorthPoleLogistics && job.step < 3) return mission.objective
   return mission.objective + '  ' + job.step + ' / ' + mission.steps

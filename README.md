@@ -54,6 +54,8 @@ Jax follows you on foot and puts on little skis to keep up at speed. Press J or 
 
 Press I and choose **Mark Armory** for an optional marker. It clears when you reach the locker on foot. Running out of ammo leaves your route alone. The T shortcut and **Return to lodge** in the pause menu are available only at zero heat. Walk through the entrance, turn right and press E at the Armory. It fills every owned weapon’s magazine and reserve at no cost. The confirmation shows how much you received. R reloads the current magazine from your reserve.
 
+Watch the pickup prompt. **Witness nearby** means a civilian or officer can see you. Taking the present triggers one cane. Even unseen, taking **three presents within 45 seconds** trips the parcel alarm. The prompt warns you before the pickup. Witnessed vandalism also triggers one cane. Repeat reports restart the search without adding canes.
+
 Each collectible present respawns at its original location after two minutes of active play, even in districts with low cheer. Saves preserve the remaining time. Marked parcels already collected for an active job wait until the job ends.
 
 The lightning icon counts bolts. Banking gifts earns one bolt per gift, even when the vault is full. Excess gifts convert directly to bolts. You can also earn bolts by completing operations. Spend them on Workshop upgrades or hot cocoa.
@@ -75,12 +77,14 @@ Patrols with sight of you appear red on the minimap. Break sight and stay hidden
 
 ## Operations
 
-- Lose the patrol before starting, restarting or replaying a job. You can continue your current job while wanted.
+- Lose the patrol before starting, restarting or replaying a job. You can continue your current job while wanted. For criminal jobs, finish the objectives and lose the patrol to get paid. The job clock stops during the escape. Getting busted or killed forfeits the payout.
+- In Express Delivery, couriers run when they see you. Get within 1.8 metres with a clear path to grab a parcel. Each robbery alerts the patrol.
 - Complete five different jobs to open Christmas Eve. Repeat a job to improve your time. Stay below three candy canes for an extra bolt.
 - Gold markers track current targets. Use the wheel over the full map to zoom. A map click places a free-roam pin. Operations take navigation priority. The map shows all remaining targets for a multi-target stage.
-- Use the depot's front entrance. Activate its three switches in the order shown in your HUD. Walk or drive through the open doorway to reach freight.
-- For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages.
-- The locker inside HQ provides free ammunition. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
+- Use the depot's front entrance. Activate its three switches in the order shown in your HUD. A wrong switch resets the sequence and triggers at least two canes. Walk or drive through the open doorway to reach freight.
+- For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages. Hijacking freight triggers two canes, the blackout three and stealing the star four.
+- The locker inside HQ provides free ammunition. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo.
+- Your last snowmobile stays where you leave it. Two minutes of play after you switch rides, the previous snowmobile returns to its original bay with cargo and damage intact. It waits until it stops, its bay is clear and you are at least 30 metres from both locations. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
 
 ## Cheer
 

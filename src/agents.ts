@@ -1,4 +1,18 @@
-import { type Save, Mission, pt, sin, cos, abs, min, ground, clamp, toward, dist, run } from './valley'
+import {
+  type Save,
+  Mission,
+  pt,
+  sin,
+  cos,
+  abs,
+  min,
+  max,
+  ground,
+  clamp,
+  toward,
+  dist,
+  run,
+} from './valley'
 import { type Agent, population } from './world'
 import type { Patrol } from './patrol'
 
@@ -17,7 +31,7 @@ const walking = {
   westOffset: 12,
   northOffset: 11,
 }
-const courier = { speed: 2.3, rate: 0.28, distance: 14 }
+const courier = { speed: 2.3, rate: 0.28, distance: 14, sight: 14, fleeSpeed: 7, fleeSeconds: 2.5 }
 const descent = {
   startZ: -280,
   endZ: -40,
@@ -131,7 +145,7 @@ function walk(
     moveSpeed = order.speed
   } else if (agent.panic > 0) {
     destination = { x: 2 * agent.x - state.x, z: 2 * agent.z - state.z }
-    moveSpeed = walking.panicSpeed
+    moveSpeed = kind === 'Courier' ? courier.fleeSpeed : walking.panicSpeed
   } else if (kind === 'Courier') {
     moveSpeed = courier.speed
     destination = {
@@ -164,6 +178,23 @@ function walk(
   mesh.rotation.y = order && patrols.watching.has(agent) ? toward(agent, state) : angle
   animateArms(agent, order, moveSpeed, state.elapsed, dt)
   return moveSpeed
+}
+
+export function warnCouriers(
+  people: Agent[],
+  context: MovementContext,
+  targetY: number,
+  crouch: boolean,
+) {
+  const { state, patrols } = context
+  const job = state.job
+  if (job?.id !== Mission.ExpressDelivery) return
+  for (const agent of people) {
+    if (agent.kind !== 'Courier' || !agent.mesh.isEnabled() || job.done.includes('npc' + agent.phase))
+      continue
+    if (patrols.inView(agent, courier.sight, targetY, crouch))
+      agent.panic = max(agent.panic, courier.fleeSeconds)
+  }
 }
 
 export function moveAgent(agent: Agent, order: Order, context: MovementContext, dt: number) {
