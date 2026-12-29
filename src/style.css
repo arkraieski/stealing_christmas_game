@@ -551,6 +551,24 @@ header svg {
 #toast.show {
   opacity: 1;
 }
+#toast[data-outcome] {
+  --accent: #72d8ff;
+  top: 28%;
+  width: min(26em, 86vw);
+  border-block: 2px solid var(--accent);
+  color: white;
+  font-size: clamp(14px, 1.35vw, 22px);
+}
+#toast[data-outcome='Wasted'] {
+  --accent: #ff6175;
+}
+#toast strong {
+  display: block;
+  color: var(--accent);
+  font: 400 clamp(38px, 8vh, 84px)/1.2 'Anton', sans-serif;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.1em;
+}
 #scope {
   inset: 0;
   display: none;

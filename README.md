@@ -88,7 +88,12 @@ Firing a shot or assaulting someone starts a one-cane alert. Additional shots al
 - **Four canes** bring backup. Officers spread out and try to intercept your route.
 - **Five canes** add up to two blue patrol snowmobiles. The HUD reads **Snow Patrol** while riders are active. A light blue ring marks each rider on the map. They get off to pursue you on foot at close range or when blocked. If the patrol sees you pull ahead or outrun the officers, they can run back to their own snowmobiles and resume the chase. Patrol machines are separate from your garage and disappear when the pursuit ends.
 
-At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe. Death restores health on respawn. Arrest leaves your current health unchanged.
+At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest.
+
+- **Busted** means the patrol arrested you. You keep your current health.
+- **Wasted** means you ran out of health, including in a crash. You respawn at full health.
+
+Both outcomes return you to the lodge, clear your wanted level, end the current job and empty your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe.
 
 Patrols with sight of you appear red on the minimap. Break sight and stay hidden for **15 seconds per cane**. The wanted bar shows your progress without displaying the seconds left. Crouching on foot while hidden shortens the search to 10 seconds per cane. The patrol searches the amber area around your last known position. Your wanted level stays at full strength until the timer ends, then all canes clear together. If any officer spots you, the timer starts over. Changing transport keeps your wanted level. Checkpoints save the countdown and last known location.
 

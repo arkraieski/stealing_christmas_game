@@ -292,6 +292,25 @@ async function checkSleighbucks() {
   assert.equal(await page.locator('[data-do=home]').isEnabled(), true)
 }
 
+async function checkDefeat(outcome) {
+  const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  await scene.goto('http://127.0.0.1:5173/')
+  await scene.evaluate(async (outcome) => {
+    const { fresh } = await import('/src/valley.ts')
+    const arrest = outcome === 'Busted'
+    const save = { ...fresh(), x: 16, z: arrest ? 0 : -9, hp: 1, bag: 1, heat: arrest ? 1 : 2 }
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  }, outcome)
+  await scene.reload()
+  await scene.click('.primary')
+  const banner = scene.locator('#toast.show')
+  await banner.locator('strong').filter({ hasText: outcome }).waitFor()
+  assert.match(await banner.textContent(), /Lost 1 gift · Returned to the lodge/)
+  await scene.screenshot({ path: 'test-' + outcome.toLowerCase() + '.png' })
+  await scene.close()
+  console.log('Passed ' + outcome + ' banner')
+}
+
 async function checkWanted() {
   // Face an officer in town and verify the pursuit and search cues.
   await page.addInitScript(() => {
@@ -588,6 +607,8 @@ try {
   await checkSnowPatrol()
   await checkNorthStar()
   await checkVictoryAndWorkshop()
+  await checkDefeat('Busted')
+  await checkDefeat('Wasted')
   assert.deepEqual(errors, [])
   console.log('Passed UI, settings, bindings, missions and manual checkpoint restore')
 } finally {

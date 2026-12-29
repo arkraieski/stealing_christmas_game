@@ -23,7 +23,7 @@ import {
 } from './valley'
 import { renderer } from './render'
 import { build, underRoof } from './world'
-import { createGame, type Game, avg, cheerLabel, read, locked, theft } from './game'
+import { createGame, type Defeat, type Game, avg, cheerLabel, read, locked, theft } from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
@@ -77,9 +77,15 @@ function loadSettings() {
 }
 loadSettings()
 const audio = snowAudio()
-function toast(msg: string) {
+function toast(msg: string, outcome?: Defeat) {
   const element = $('#toast')
   element.textContent = msg
+  if (outcome) {
+    const title = document.createElement('strong')
+    title.textContent = outcome
+    element.prepend(title)
+    element.dataset.outcome = outcome
+  } else delete element.dataset.outcome
   element.classList.add('show')
   clearTimeout(notice)
   notice = window.setTimeout(() => element.classList.remove('show'), timing.noticeMs)

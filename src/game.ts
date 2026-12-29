@@ -246,12 +246,14 @@ export function read(slot = 'auto'): Save | null {
   } catch {}
   return null
 }
+export type Defeat = 'Busted' | 'Wasted'
+
 export function createGame(
   world: World,
   render: ReturnType<typeof import('./render').renderer>,
   state: Save,
   open: (id: string) => void,
-  toast: (msg: string) => void,
+  toast: (msg: string, outcome?: Defeat) => void,
   sound: SoundCue = () => {},
 ) {
   const { camera } = render,
@@ -946,20 +948,17 @@ export function createGame(
     state.hp = max(0, state.hp - damage)
     flash = 0.35
     shake = 0.29
-    if (!state.hp) busted()
+    if (!state.hp) defeat('Wasted')
   }
-  function busted() {
+  function defeat(outcome: Defeat) {
     const lost = state.bag
     state.bag = 0
-    if (!state.hp) state.hp = playerHealth.max
+    if (outcome === 'Wasted') state.hp = playerHealth.max
     patrols.clear()
     spawn(homePos())
-    fail('Busted')
-    toast(
-      lost
-        ? 'Busted · Lost ' + lost + (lost === 1 ? ' gift' : ' gifts')
-        : 'Busted · Returned to the lodge',
-    )
+    fail(outcome)
+    const loss = lost ? 'Lost ' + lost + (lost === 1 ? ' gift' : ' gifts') + ' · ' : ''
+    toast(loss + 'Returned to the lodge', outcome)
     save()
   }
   function mode(name: string) {
@@ -1643,7 +1642,7 @@ export function createGame(
     updatePopulation(people, state, tier, avg(state), dt)
     warnCouriers(people, movementContext, targetY, crouch)
     if (patrols.update(dt, targetY, crouch, speed, !transit && !air)) {
-      busted()
+      defeat('Busted')
       return
     }
     for (const sled of patrols.sleds) {

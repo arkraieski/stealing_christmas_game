@@ -34,7 +34,7 @@ try {
       (screen) => {
         if (screen === 'Victory') victoryScreens++
       },
-      (message) => (lastNotice = message),
+      (message, outcome) => (lastNotice = outcome ? outcome + ' · ' + message : message),
     )
     const secondsPerTick = 0.05
     const tick = (count = 1) => {
@@ -1187,7 +1187,7 @@ try {
       Object.assign(officer, { x: 0, z: -17, down: 0, fire: 0.1 })
       officer.mesh.rotation.y = Math.PI
       tick(20)
-      if (player.hp !== 100 || player.z > -300 || !lastNotice.includes('Lost 5 gifts'))
+      if (player.hp !== 100 || player.z > -300 || !lastNotice.includes('Wasted · Lost 5 gifts'))
         throw Error('Lethal hit did not return the player to the lodge with the correct loss notice')
       for (const state of [player, read()]) {
         if (state.bag !== 0 || state.stored !== 7 || state.cars[0].load !== 3 || state.credits !== 9)
