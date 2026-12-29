@@ -97,7 +97,123 @@ try {
     checkTheftReports()
     checkCouriersAndEscape()
     checkParking()
+    checkPatrolSnowmobiles()
     return { failedMissions, completedDescent }
+
+    function checkPatrolSnowmobiles() {
+      const models = render.scene.meshes.filter((mesh) => mesh.name === 'Patrol snowmobile')
+      const sleds = game.patrols.sleds
+      const stage = (z, tier) => {
+        stageQuietTown()
+        player.z = z
+        for (const unit of officers) Object.assign(unit, unit.origin, { down: 0, hp: 2, panic: 0 })
+        game.patrols.incident('Test pursuit', tier)
+        tick()
+      }
+      stage(-218, maxHeat - 1)
+      tick(40)
+      if (sleds.length || models.some((mesh) => mesh.isEnabled())) throw Error('Early mounted patrol')
+      stage(-25, maxHeat)
+      if (!sleds[0]?.rider || !models[0]?.isEnabled()) throw Error('Missing town snowmobile')
+      stage(-218, maxHeat)
+      const garage = JSON.stringify(player.cars)
+      const first = sleds[0]
+      const rider = first.rider
+      const start = first.z
+      if (start > player.z || rider.mesh.isVisible) throw Error('Visible spawn or duplicate rider')
+      tick(40)
+      if (sleds.length !== 2 || !sleds[1].rider || !models.every((mesh) => mesh.isEnabled()))
+        throw Error('Expected two mounted patrols')
+      if (
+        first.z <= start + 10 ||
+        first.motion.speed <= 11.4 ||
+        first.z !== rider.z ||
+        !game.patrols.watching.has(rider) ||
+        !game.status.coastingEngine?.gain
+      )
+        throw Error('Snowmobile pursuit, visibility or engine missing')
+      tick(48)
+      if (first.rider || !rider.mesh.isVisible || !rider.mesh.isEnabled() || sleds.length !== 2)
+        throw Error('Expected close dismount and parked machine')
+      tick(60)
+      if (
+        player.heat ||
+        sleds.length ||
+        models.some((mesh) => mesh.isEnabled()) ||
+        JSON.stringify(player.cars) !== garage
+      )
+        throw Error('Patrol vehicles survived arrest or changed garage')
+
+      // Let an officer dismount and reach the player, then actually ski away.
+      // The same officer should run back, board and accelerate downhill.
+      stage(-218, maxHeat)
+      const parked = sleds[0]
+      const driver = parked.rider
+      tick(88)
+      if (parked.rider || parked.assigned !== driver || parked.returning)
+        throw Error('Officer lost assigned sled or abandoned close pursuit')
+      press('KeyQ')
+      game.input('KeyW')
+      let walkedBack = false
+      const distanceToSled = () => Math.hypot(driver.x - parked.x, driver.z - parked.z)
+      for (let frame = 0; frame < 100 && !parked.rider; frame++) {
+        const before = distanceToSled()
+        tick()
+        if (parked.returning && !parked.rider && distanceToSled() < before) walkedBack = true
+        if (parked.rider && before > 2) throw Error('Officer teleported back to sled')
+      }
+      if (!walkedBack || parked.rider !== driver || driver.mesh.isVisible || !sleds.includes(parked))
+        throw Error('Officer failed to recover original snowmobile')
+      const remountZ = parked.z
+      tick(34)
+      game.stop()
+      if (parked.z <= remountZ || parked.motion.speed <= 11.4 || !game.patrols.mountOf(driver))
+        throw Error('Snowmobile failed to resume pursuit')
+
+      stage(-218, maxHeat)
+      const waiting = sleds[0]
+      const onFoot = waiting.rider
+      tick(88)
+      // The player is visible downhill, but the path back to the sled is blocked.
+      world.walls.push({
+        x: waiting.x,
+        z: (onFoot.z + waiting.z) / 2,
+        halfWidth: 6,
+        halfDepth: 0.1,
+        topY: 200,
+      })
+      player.z += 34
+      tick(2)
+      world.walls.pop()
+      if (waiting.returning || waiting.rider) throw Error('Officer returned through a wall')
+      tick(2)
+      if (!waiting.returning) throw Error('Officer ignored widening gap')
+      player.z = onFoot.z + 3
+      tick(2)
+      if (waiting.rider || waiting.returning) throw Error('Officer ignored nearby player to remount')
+      onFoot.down = 25
+      tick()
+      if (waiting.assigned) throw Error('Downed officer retained vehicle assignment')
+
+      stage(-218, maxHeat)
+      const mounted = sleds[0].rider
+      player.z = -90
+      tick(10)
+      if (player.search.z !== -218 || game.status.wanted.spotted)
+        throw Error('Mounted patrol tracked hidden player')
+      player.search.time = 75 - secondsPerTick
+      tick(2)
+      if (
+        player.heat ||
+        sleds.length ||
+        !mounted.mesh.isVisible ||
+        models.some((mesh) => mesh.isEnabled())
+      )
+        throw Error('Mounted patrol failed to stand down')
+      console.log(
+        'Passed five-cane dispatch, pursuit, dismount, remount, arrest, search and fleet cleanup',
+      )
+    }
 
     function stageQuietTown() {
       game.patrols.clear()

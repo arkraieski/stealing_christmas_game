@@ -19,7 +19,8 @@ import type { Goal } from './objectives'
 import type { World } from './world'
 import type { Snowmobile } from './snowmobile'
 import type { Weapons } from './weapons'
-import { viewModel, snowmobileModel, gift, snowGear } from './models'
+import { viewModel, snowmobileModel, patrolSnowmobile, gift, snowGear } from './models'
+import { type PatrolSled, patrolSledLimit } from './patrolSled'
 
 type Pose = {
   bob: number
@@ -91,6 +92,7 @@ export function createSceneModels(
     })
 
   const gates = [raceRing(gold), raceRing(0x21dfff)]
+  const patrolVehicles = Array.from({ length: patrolSledLimit }, (_, index) => patrolSnowmobile(index))
   const has = (id: string) => state.found.includes(id)
   const hasUpgrade = (id: number) => state.up.includes(id)
 
@@ -183,7 +185,18 @@ export function createSceneModels(
   function updateWorldModels(
     goal: Goal | undefined,
     coasting: WeakMap<Save['cars'][number], Snowmobile>,
+    sleds: readonly PatrolSled[],
   ) {
+    patrolVehicles.forEach(({ vehicle, rider, lamps }, index) => {
+      const sled = sleds[index]
+      vehicle.setEnabled(!!sled)
+      if (!sled) return
+      vehicle.position.set(sled.x, ground(sled.x, sled.z) + sled.motion.travel, sled.z)
+      vehicle.rotation.set(sled.motion.pitch, sled.yaw, -sled.motion.lean)
+      rider.setEnabled(!!sled.rider)
+      const activeLamp = Math.floor(state.elapsed * 4 + index) % lamps.length
+      lamps.forEach((lamp, side) => lamp.setEnabled(state.settings.reduced || side === activeLamp))
+    })
     cars.forEach((mesh, index) => {
       const vehicle = state.cars[index]
       const motion = coasting.get(vehicle)

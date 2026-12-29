@@ -408,6 +408,30 @@ async function checkSnowmobile() {
   await page.waitForFunction(() => window.mixLevel?.() === 0)
 }
 
+async function checkSnowPatrol() {
+  const chase = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  chase.on('pageerror', (error) => errors.push(error.stack))
+  await chase.goto('http://127.0.0.1:5173/')
+  await chase.evaluate(async () => {
+    const { fresh, Weather } = await import('/src/valley.ts')
+    const { maxHeat } = await import('/src/patrol.ts')
+    const save = Object.assign(fresh(), { x: 0, z: -218, hour: 12, heat: maxHeat, weather: Weather.Clear, pitch: 0 })
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  })
+  await chase.reload()
+  await chase.click('.primary')
+  await chase.locator('#alert').filter({ hasText: 'Snow patrol' }).waitFor()
+  // Look back uphill at the riders arriving from behind the player.
+  await chase.locator('#world').evaluate((canvas) => {
+    canvas.dispatchEvent(new MouseEvent('mousemove', { movementX: 1190, movementY: -170, bubbles: true }))
+  })
+  await chase.waitForTimeout(3100)
+  assert.match(await chase.locator('#alert').innerText(), /5\/5/)
+  await chase.screenshot({ path: 'test-patrol-riders.png' })
+  await chase.close()
+  console.log('Passed five-cane Snow Patrol HUD and uphill pursuit')
+}
+
 async function checkVictoryAndWorkshop() {
   // An older save with just one point left must not win on a rounded average.
   const finale = await browser.newPage({ viewport: { width: 1280, height: 720 } })
@@ -454,6 +478,7 @@ try {
   await checkSleighbucks()
   await checkWanted()
   await checkSnowmobile()
+  await checkSnowPatrol()
   await checkVictoryAndWorkshop()
   assert.deepEqual(errors, [])
   console.log('Passed UI, settings, bindings, missions and manual checkpoint restore')

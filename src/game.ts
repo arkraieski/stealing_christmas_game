@@ -37,13 +37,14 @@ import {
 } from './valley'
 import { updatePopulation, moveAgent, warnCouriers } from './agents'
 import { createCollisionMap } from './collision'
-import { type World, type Thing, type Agent } from './world'
+import { type World, type Thing, type Agent, underRoof } from './world'
 import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
 import { glide, tangentSpeed, crossesLip } from './ski'
 import { Patrol, maxHeat, manhuntTier, clearSight } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
 import { Snowmobile } from './snowmobile'
+import { PatrolSled } from './patrolSled'
 import type { SoundCue } from './sound'
 import { createSceneModels } from './sceneModels'
 import { activeGoals, objectiveText } from './objectives'
@@ -244,7 +245,7 @@ export function createGame(
     pressed = (binding: string) => keys.has(state.settings.keys[binding]),
     rand = Math.random
   const weapons = new Weapons(state)
-  const patrols = new Patrol(state, people, walls, blocked)
+  const patrols = new Patrol(state, people, walls, blocked, (point) => underRoof(world, point))
   // A dismount transfers the whole suspension and drivetrain to the world model.
   const coasting = new WeakMap<Ride, Snowmobile>()
   let motor = new Snowmobile()
@@ -1029,7 +1030,7 @@ export function createGame(
     vz += ((cos(state.yaw) * forwardInput - sin(state.yaw) * strafeInput) * walkSpeed - vz) * response
   }
   function moveHorizontally(
-    position: Save | Ride,
+    position: Save | Ride | PatrolSled,
     velocity: Velocity,
     radius: number,
     height: number,
@@ -1043,15 +1044,20 @@ export function createGame(
     const forwardX = position === state ? 0 : sin(position.yaw)
     const forwardZ = position === state ? 0 : cos(position.yaw)
     const probe = Math.sign(dx * forwardX + dz * forwardZ) * (impactRules.halfLength - radius)
-    const blockedMove = (x: number, z: number) =>
-      blocked(x, z, radius, height) ||
-      (probe !== 0 && blocked(x + forwardX * probe, z + forwardZ * probe, radius, height)) ||
-      state.cars.some(
-        (other) =>
-          other !== position &&
-          hypot(other.x - x, other.z - z) < movement.parkedRadius + radius &&
-          hypot(other.x - x, other.z - z) < dist(position, other),
+    const blockedMove = (x: number, z: number) => {
+      const overlaps = (other: Point) => {
+        if (other === position) return false
+        const distance = hypot(other.x - x, other.z - z)
+        return distance < movement.parkedRadius + radius && distance < dist(position, other)
+      }
+      return (
+        blocked(x, z, radius, height) ||
+        (probe !== 0 && blocked(x + forwardX * probe, z + forwardZ * probe, radius, height)) ||
+        state.cars.some(overlaps) ||
+        patrols.sleds.some(overlaps) ||
+        (position instanceof PatrolSled && overlaps(state))
       )
+    }
     if (!blockedMove(position.x + dx, position.z)) position.x += dx
     else {
       impact = abs(velocity.vx)
@@ -1065,24 +1071,28 @@ export function createGame(
     return impact
   }
 
-  function vehicleVolume(ride: Ride) {
+  function vehicleVolume(ride: Point) {
     return clamp(1 - dist(ride, state) / vehicleAudio.audibleRange)
   }
 
   // Reuse the engine loops for the loudest nearby machine once the rider is on foot.
   function coastingEngine() {
-    let loudest = null
-    for (const ride of state.cars) {
-      const motion = coasting.get(ride)
-      if (!motion || !ride.hp) continue
+    let loudest: { rev: number; load: number; gain: number } | null = null
+    function consider(ride: Point, motion: Snowmobile) {
       const gain = vehicleVolume(ride) ** 2 * clamp(motion.speed / vehicleAudio.coastFadeSpeed)
       if (gain > (loudest?.gain ?? 0)) loudest = { rev: motion.rev, load: abs(motion.throttle), gain }
     }
+    for (const ride of state.cars) {
+      const motion = coasting.get(ride)
+      if (!motion || !ride.hp) continue
+      consider(ride, motion)
+    }
+    for (const sled of patrols.sleds) consider(sled, sled.motion)
     return loudest
   }
 
   function snowmobileEffects(
-    ride: Ride,
+    ride: Ride | PatrolSled,
     motion: Snowmobile,
     landing: number,
     speed: number,
@@ -1541,6 +1551,10 @@ export function createGame(
   }
 
   const movementContext = { state, patrols, blocked, random: rand }
+  function drivePatrolSled(sled: PatrolSled, motion: Snowmobile, height: number, dt: number) {
+    return moveHorizontally(sled, motion, movement.rideRadius, height, dt)
+  }
+
   function updateAgents(dt: number) {
     const tier = level(state)
     const crouch = crouching()
@@ -1553,8 +1567,19 @@ export function createGame(
       busted()
       return
     }
+    for (const sled of patrols.sleds) {
+      const order = sled.rider && patrols.order(sled.rider, vx, vz)
+      const landing = sled.step(
+        order?.target,
+        state.weather === Weather.Blizzard,
+        dt,
+        drivePatrolSled,
+        blocked,
+      )
+      snowmobileEffects(sled, sled.motion, landing, sled.motion.speed, dt)
+    }
     for (const agent of people) {
-      if (!agent.mesh.isEnabled()) continue
+      if (!agent.mesh.isEnabled() || patrols.mountOf(agent)) continue
       const order = agent.kind === 'Patrol' ? patrols.order(agent, vx, vz) : undefined
       if (order) updatePatrolFire(agent, order.attack, tier, targetY, dt)
       moveAgent(agent, order, movementContext, dt)
@@ -1619,7 +1644,7 @@ export function createGame(
   function visuals(dt: number) {
     const bob = updateCamera(dt)
     models.updateViewModel({ bob, heading, roll, zoomMix, reach, recoil, motor, sliding: ski(state) })
-    models.updateWorldModels(goals()[0], coasting)
+    models.updateWorldModels(goals()[0], coasting, patrols.sleds)
   }
 
   function updateObjectives(dt: number) {

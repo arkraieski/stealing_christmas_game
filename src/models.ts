@@ -1,5 +1,6 @@
 import { Geo, wood, red, dark, snow, gold, type VertexPosition } from './render'
 import { PI, cos, sin, guns, Weapon } from './valley'
+import { patrolSeatHeight } from './patrolSled'
 export function gift(geometry: Geo, x: number, y: number, z: number, radius: number, color = red) {
   geometry.box(x, y + radius * 0.48, z, radius, radius * 0.94, radius, color)
   geometry.box(x, y + radius * 0.86, z, radius * 1.05, radius * 0.2, radius * 1.05, color)
@@ -67,7 +68,7 @@ export function pine(geometry: Geo, x: number, y: number, z: number, treeHeight:
       }
   }
 }
-export function person(kind: string, index: number) {
+export function person(kind: string, index: number, seated = false) {
   let geometry = new Geo(),
     patrol = kind === 'Patrol',
     color = patrol
@@ -76,8 +77,14 @@ export function person(kind: string, index: number) {
         ? 0xff6131
         : [0xcc425d, 0x4e9992, 0xf19d38, 0x965dbc, 0x16a6be][index % 5],
     skin = [0xf5af7c, 0xffcb9f, 0xb97151][index % 3]
-  geometry.cone(0, 0.023, 0, 0.44, 0.002, 0x657fac, 0, 10, 0, 0.72)
+  if (!seated) geometry.cone(0, 0.023, 0, 0.44, 0.002, 0x657fac, 0, 10, 0, 0.72)
   for (let side of [-1, 1]) {
+    if (seated) {
+      geometry.line([side * 0.16, 0.54, 0], [side * 0.48, 0.47, 0.29], 0.115, dark)
+      geometry.line([side * 0.48, 0.47, 0.29], [side * 0.58, 0.1, 0.12], 0.1, dark)
+      geometry.box(side * 0.58, 0.065, 0.2, 0.22, 0.17, 0.35, wood)
+      continue
+    }
     geometry.box(0.137 * side, 0.29, 0, 0.208, 0.46, 0.225, dark)
     geometry.box(0.137 * side, 0.115, 0.05, 0.23, 0.18, 0.35, wood)
     if (kind === 'Skier') geometry.box(0.14 * side, 0.067, 0.1, 0.14, 0.065, 1.65, red)
@@ -113,11 +120,11 @@ export function person(kind: string, index: number) {
     : undefined
   return { mesh, arms }
 }
-export function snowmobileModel() {
+export function snowmobileModel(patrol = false) {
   const geometry = new Geo(),
     width = 1.1,
     depth = 2.6,
-    color = red
+    color = patrol ? 0x1647ab : red
   geometry.box(0, 0.63, 0, width, 0.64, depth, color, 0.18)
   geometry.box(0, 0.4, depth * 0.5, width, 0.21, 0.2, dark)
   for (let side of [-1, 1]) {
@@ -131,11 +138,40 @@ export function snowmobileModel() {
   geometry.box(0, 1.26, 0.33, 0.12, 0.64, 0.14, dark)
   geometry.box(0, 1.54, 0.33, 1.15, 0.078, 0.08, dark)
   for (let side of [-1, 1]) {
-    geometry.line([side * 0.43, 0.13, 1.45], [side * 0.43, 0.38, 1.73], 0.083, red)
-    geometry.box(side * 0.456, 1.54, 0.33, 0.24, 0.103, 0.1, red)
+    geometry.line([side * 0.43, 0.13, 1.45], [side * 0.43, 0.38, 1.73], 0.083, color)
+    geometry.box(side * 0.456, 1.54, 0.33, 0.24, 0.103, 0.1, color)
     geometry.box(side * 0.51, 1.1, 0.73, 0.047, 0.083, 0.44, snow, 0.85)
+    if (patrol) {
+      geometry.box(side * 0.55, 0.69, 0, 0.04, 0.18, depth, snow, 0.5)
+      geometry.box(side * 0.58, 0.45, -0.14, 0.24, 0.08, 1.2, dark)
+    }
   }
-  return geometry.mesh('snowmobile')
+  if (patrol) {
+    geometry.box(0, 1.4, 0.73, 0.89, 0.08, 0.27, dark)
+    geometry.box(0, 1.17, 0.93, 0.37, 0.36, 0.04, dark)
+    star(geometry, 0, 1.17, 1, 0.17)
+  }
+  return geometry.mesh(patrol ? 'Patrol snowmobile' : 'snowmobile')
+}
+
+export function patrolSnowmobile(index: number) {
+  const vehicle = snowmobileModel(true)
+  const rider = person('Patrol', index, true)
+  rider.mesh.parent = vehicle
+  rider.mesh.position.set(0, patrolSeatHeight, -0.2)
+  rider.mesh.rotation.x = 0.09
+  for (const arm of rider.arms ?? []) arm.rotation.x = -PI / 2
+  const lamps = [-1, 1].map((side) => {
+    const light = new Geo()
+    const color = side < 0 ? 0xff2746 : 0x249dff
+    light.box(0, 0, 0, 0.36, 0.15, 0.23, color, 1)
+    const lamp = light.mesh('Patrol light')
+    lamp.parent = vehicle
+    lamp.position.set(side * 0.22, 1.51, 0.73)
+    return lamp
+  })
+  vehicle.setEnabled(false)
+  return { vehicle, rider: rider.mesh, lamps }
 }
 export function snowGear(mode: string, comet: boolean) {
   const geometry = new Geo()

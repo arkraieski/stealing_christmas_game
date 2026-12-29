@@ -236,6 +236,7 @@ export function map(canvas: HTMLCanvasElement, game: Game, mini = false, view = 
           context.fillStyle = color + '55'
           context.fill()
         }
+        if (game.patrols.mountOf(officer)) dot(officer.x, officer.z, mini ? 4 : 5, '#79ddff')
         dot(officer.x, officer.z, mini ? 3.05 : 3.7, '#0c172b')
         dot(officer.x, officer.z, mini ? 2.1 : 2.65, color)
       }

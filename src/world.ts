@@ -1014,3 +1014,11 @@ export function build() {
   }
 }
 export type World = ReturnType<typeof build>
+
+export function underRoof(world: World, point: Point) {
+  if (abs(point.x) < lodge.halfWidth && point.z < lodge.roofEdgeZ && point.z > lodge.backZ) return true
+  return world.buildings.some(
+    (building) =>
+      abs(point.x - building.x) < building.width / 2 && abs(point.z - building.z) < building.depth / 2,
+  )
+}

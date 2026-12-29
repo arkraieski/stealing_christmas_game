@@ -150,10 +150,11 @@ export function makeHUD(game: Game) {
           ? 'Hiding · Clear in'
           : 'Clear in'
     const state = !wanted.spotted ? 'search' : wanted.arrest || wanted.tier >= 2 ? 'danger' : 'watch'
+    const response = game.patrols.sleds.some((sled) => sled.rider) ? 'Snow patrol' : tiers[wanted.tier]
     set(
       '#alert',
       wanted.tier
-        ? `<div class="alert ${state}"><div>${icon(wanted.spotted ? 'eye' : 'search')} ${tiers[wanted.tier]}<span>${wanted.tier}/${maxHeat}</span></div><div class="report">${report}<span>${wanted.spotted ? '' : wanted.remaining + 's'}</span></div><div class="reason">${wanted.reason}</div>${wanted.spotted && !wanted.arrest ? '' : '<i></i>'}</div>`
+        ? `<div class="alert ${state}"><div>${icon(wanted.spotted ? 'eye' : 'search')} ${response}<span>${wanted.tier}/${maxHeat}</span></div><div class="report">${report}<span>${wanted.spotted ? '' : wanted.remaining + 's'}</span></div><div class="reason">${wanted.reason}</div>${wanted.spotted && !wanted.arrest ? '' : '<i></i>'}</div>`
         : wanted.cleared
           ? '<div class="clear">Patrol clear</div>'
           : '',

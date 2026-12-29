@@ -5,7 +5,6 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
 import {
   fresh,
-  lodge,
   defaults,
   ops,
   Upgrade,
@@ -22,7 +21,7 @@ import {
   district,
 } from './valley'
 import { renderer } from './render'
-import { build } from './world'
+import { build, underRoof } from './world'
 import { createGame, type Game, avg, cheerLabel, read, locked, theft } from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
@@ -102,19 +101,10 @@ const flakes = Array.from({ length: snowMotion.pool }, () => ({
   size: Math.random(),
   opacity: Math.random(),
 }))
-function underRoof() {
-  if (Math.abs(state.x) < lodge.halfWidth && state.z < lodge.roofEdgeZ && state.z > lodge.backZ)
-    return true
-  return game.world.buildings.some(
-    (building) =>
-      Math.abs(state.x - building.x) < building.width / 2 &&
-      Math.abs(state.z - building.z) < building.depth / 2,
-  )
-}
 function snowfall(dt: number) {
   const { width, height } = snow
   snowContext.clearRect(0, 0, width, height)
-  if (state.settings.reduced || (!screen && underRoof())) return
+  if (state.settings.reduced || (!screen && underRoof(game.world, state))) return
   const flakeCount = screen ? snowMotion.menuCount : snowMotion.weatherCounts[state.weather]
   const fallSpeed = screen ? snowMotion.menuFall : snowMotion.fall
   const drift =

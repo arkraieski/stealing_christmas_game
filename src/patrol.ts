@@ -1,5 +1,6 @@
 import { type Save, type Point, clamp, cos, sin, dist, toward, ground, min, max, abs } from './valley'
 import type { Agent, Wall } from './world'
+import { PatrolSled, patrolSledLimit } from './patrolSled'
 
 // Indexed by the number of canes in the save. Distances in metres, speed in m/s.
 // A single row defines the response and escalation threshold at each level.
@@ -62,6 +63,8 @@ const backup = {
   angleStep: 2.4,
   obstacleClearance: 1,
   spawnRadius: 42,
+  approachStep: 1.5,
+  minimumApproach: 9,
   playerClearance: 34,
   unitClearance: 9,
   fireDelay: 1.4,
@@ -130,6 +133,7 @@ export function clearSight(
 }
 
 export class Patrol {
+  readonly sleds: PatrolSled[] = []
   private readonly observers = new Set<Agent>()
 
   private arrestProgress = 0
@@ -146,6 +150,7 @@ export class Patrol {
     private readonly people: Agent[],
     private readonly walls: Wall[],
     private readonly blocked: Blocked,
+    private readonly indoors: (point: Point) => boolean = () => false,
   ) {
     this.officers = people.filter((person) => person.kind === 'Patrol')
   }
@@ -156,6 +161,16 @@ export class Patrol {
 
   removeObserver(officer: Agent) {
     this.observers.delete(officer)
+    this.assignedSled(officer)?.abandon(this.blocked)
+  }
+
+  private assignedSled(officer: Agent) {
+    return this.sleds.find((sled) => sled.assigned === officer)
+  }
+
+  mountOf(officer: Agent) {
+    if (!this.sleds.length || officer.kind !== 'Patrol') return
+    return this.sleds.find((sled) => sled.rider === officer)
   }
 
   witnessed(targetY: number, crouch: boolean) {
@@ -201,6 +216,7 @@ export class Patrol {
       tier = minimumTier
       severity = 0
     }
+    if (tier === maxHeat && state.heat < maxHeat) this.dispatchIn = 0
     state.heat = tier
     state.search = {
       ...begin(state.x, state.z, reason),
@@ -213,6 +229,7 @@ export class Patrol {
   }
 
   clear() {
+    this.clearSleds()
     this.state.heat = 0
     this.state.search = null
     this.observers.clear()
@@ -221,6 +238,11 @@ export class Patrol {
     this.escapeRate = 1
     this.scanIn = this.dispatchIn = 0
     this.clearNotice = 0
+  }
+
+  private clearSleds() {
+    for (const sled of this.sleds) sled.abandon(this.blocked)
+    this.sleds.length = 0
   }
 
   get status() {
@@ -261,7 +283,19 @@ export class Patrol {
       facing < (tracking ? vision.trackCosine : vision.acquireCosine)
     )
       return false
-    return clearSight(observer, player, targetY, this.walls)
+    const height = vision.eyeHeight + (this.mountOf(observer)?.eyeOffset ?? 0)
+    return clearSight(observer, player, targetY, this.walls, height)
+  }
+
+  // Prefer clear approaches over spawning a rider directly behind a tree or wall.
+  private approachLength(from: Point, scene: Point, limit = backup.spawnRadius) {
+    const heading = toward(from, scene)
+    for (let distance = backup.approachStep; distance < limit; distance += backup.approachStep) {
+      const x = from.x + sin(heading) * distance
+      const z = from.z + cos(heading) * distance
+      if (this.blocked(x, z, backup.obstacleClearance, ground(x, z))) return distance
+    }
+    return limit
   }
 
   // Move a distant unit near the reported incident, never to the player's hiding place.
@@ -271,16 +305,38 @@ export class Patrol {
       (unit) =>
         unit.mesh.isEnabled() && dist(unit, scene) < min(backup.nearbyRadius, levels[tier].response),
     )
-    if (nearby.length >= levels[tier].units) return
+    const mounted = tier === maxHeat && this.sleds.length < patrolSledLimit
+    if (!mounted && nearby.length >= levels[tier].units) return
     const offscreen = (point: Point) => cos(toward(player, point) - player.yaw) < backup.offscreenCosine
     const officer = this.officers.find(
       (unit) =>
         unit.mesh.isEnabled() &&
+        !this.assignedSled(unit) &&
         dist(unit, scene) > backup.minSceneDistance &&
         dist(player, unit) > backup.minPlayerDistance &&
-        (offscreen(unit) || dist(player, unit) > backup.unseenDistance),
+        (offscreen(unit) ||
+          dist(player, unit) > backup.unseenDistance ||
+          (mounted && !clearSight(player, unit, ground(unit.x, unit.z) + vision.eyeHeight, this.walls))),
     )
-    if (!officer) return
+    if (!officer) {
+      // In a crowded district all available officers may already be nearby.
+      if (mounted) {
+        const reserve = this.officers.find(
+          (unit) =>
+            unit.mesh.isEnabled() &&
+            dist(unit, scene) < levels[tier].response &&
+            !this.assignedSled(unit) &&
+            offscreen(unit) &&
+            dist(unit, player) > backup.playerClearance &&
+            !this.indoors(unit) &&
+            !this.blocked(unit.x, unit.z, backup.obstacleClearance, ground(unit.x, unit.z)),
+        )
+        if (reserve) this.sleds.push(new PatrolSled(reserve, scene))
+      }
+      return
+    }
+    let spawn: Point | undefined
+    let bestApproach = backup.minimumApproach
     for (let attempt = 0; attempt < backup.attempts; attempt++) {
       const angle = officer.phase * backup.angleStep + attempt * backup.angleStep
       const x = scene.x + sin(angle) * backup.spawnRadius,
@@ -288,17 +344,26 @@ export class Patrol {
       const candidate = { x, z }
       if (
         !offscreen(candidate) ||
+        (mounted &&
+          (this.indoors(candidate) ||
+            player.cars.some((ride) => dist(ride, candidate) < backup.unitClearance))) ||
         dist(player, candidate) < backup.playerClearance ||
         this.blocked(x, z, backup.obstacleClearance, ground(x, z)) ||
         this.officers.some((unit) => dist(unit, candidate) < backup.unitClearance)
       )
         continue
-      officer.x = x
-      officer.z = z
-      officer.fire = backup.fireDelay
-      officer.mesh.rotation.y = toward(officer, scene)
-      return
+      const approach = mounted ? this.approachLength(candidate, scene) : backup.spawnRadius
+      if (approach < bestApproach) continue
+      spawn = candidate
+      bestApproach = approach
+      if (approach === backup.spawnRadius) break
     }
+    if (!spawn) return
+    officer.x = spawn.x
+    officer.z = spawn.z
+    officer.fire = backup.fireDelay
+    officer.mesh.rotation.y = toward(officer, scene)
+    if (mounted) this.sleds.push(new PatrolSled(officer, scene))
   }
 
   private scan(dt: number, tier: number, targetY: number, crouch: boolean) {
@@ -318,6 +383,7 @@ export class Patrol {
     const player = this.state
     const canReach = (officer: Agent) =>
       this.observers.has(officer) &&
+      !this.mountOf(officer) &&
       dist(player, officer) <= arrest.reach &&
       clearSight(
         officer,
@@ -337,6 +403,7 @@ export class Patrol {
 
   update(dt: number, targetY: number, crouch: boolean, speed: number, grounded: boolean) {
     const state = this.state
+    if (this.sleds.length && state.heat < maxHeat) this.clearSleds()
     this.clearNotice = max(0, this.clearNotice - dt)
     if (!state.heat) {
       if (state.search || this.observers.size) this.clear()
@@ -362,9 +429,40 @@ export class Patrol {
         return
       }
     }
+    if (this.sleds.length) this.updateSleds(scene, seen, speed, dt)
     if ((this.dispatchIn -= dt) <= 0) {
       this.dispatchIn = tier >= backupTier ? backup.urgentDelay : backup.normalDelay
       this.dispatch(tier, scene)
+    }
+  }
+
+  // Check for a return before retiring distant vehicles. A fast player can
+  // pass the retirement distance while an officer is still running back.
+  private updateSleds(scene: Point, seen: boolean, speed: number, dt: number) {
+    const outpaced = seen && speed > levels[maxHeat].speed
+    for (let index = this.sleds.length - 1; index >= 0; index--) {
+      const sled = this.sleds[index]
+      const officer = sled.assigned
+      if (officer && !officer.mesh.isEnabled()) sled.abandon(this.blocked)
+      else if (officer && !sled.rider) {
+        sled.updateReturn(
+          scene,
+          seen,
+          outpaced,
+          dt,
+          () =>
+            !this.indoors(scene) &&
+            this.approachLength(sled, scene, backup.minimumApproach) >= backup.minimumApproach &&
+            clearSight(
+              officer,
+              sled,
+              ground(sled.x, sled.z) + arrest.handHeight,
+              this.walls,
+              arrest.handHeight,
+            ),
+        )
+      }
+      if (sled.shouldRetire(this.state)) this.sleds.splice(index, 1)
     }
   }
 
@@ -434,6 +532,9 @@ export class Patrol {
     const { search: scene, heat } = this.state
     const tier = Math.ceil(heat)
     if (!scene || !tier) return
+    const sled = this.assignedSled(officer)
+    if (sled?.returning)
+      return { target: sled, speed: levels[tier].speed, reaching: false, attack: false }
     const distance = dist(officer, scene)
     if (distance > levels[tier].response) return
 

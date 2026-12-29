@@ -69,7 +69,8 @@ Firing a shot or assaulting someone starts a one-cane alert. Additional shots al
 - **One cane** sends nearby officers to arrest you. They close in without firing.
 - **Two canes** allow patrols to fire when they have a clear shot.
 - **Three canes** bring a faster pursuit and a wider search.
-- **Four and five canes** bring backup and an emergency response. Officers spread out and try to intercept your route.
+- **Four canes** bring backup. Officers spread out and try to intercept your route.
+- **Five canes** add up to two blue patrol snowmobiles. The HUD reads **Snow Patrol** while riders are active. A light blue ring marks each rider on the map. They get off to pursue you on foot at close range or when blocked. If the patrol sees you pull ahead or outrun the officers, they can run back to their own snowmobiles and resume the chase. Patrol machines are separate from your garage and disappear when the pursuit ends.
 
 At any level, an officer within two metres can arrest you if you stay nearly still for 1.8 seconds. Watch the red bar. Run away or get behind cover to interrupt the arrest. Arrest or death returns you to the lodge, ends the current job and empties your sack, including any extra presents carried on a sled. Vault gifts, snowmobile cargo and bolts are safe. Death restores health on respawn. Arrest leaves your current health unchanged.
 
@@ -107,7 +108,7 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 - `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.
 - `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. The first-person snowmobile is in `src/models.ts`. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.
 - `src/jax.ts` builds and animates the companion and handles following and recall.
-- `src/weapons.ts` handles selection, draw timing and reloads. `src/patrol.ts` handles reports, line of sight, escalation and search behavior.
+- `src/weapons.ts` handles selection, draw timing and reloads. `src/patrol.ts` handles reports, line of sight, escalation and search behavior. `src/patrolSled.ts` steers patrol snowmobiles with the same drivetrain and suspension used by the player.
 - `src/game.ts` coordinates the 120 Hz simulation, combat, mission progression, inventory and environmental changes. Movement uses metres and seconds. The wheel handler in `src/weapons.ts` takes browser timestamps in milliseconds.
 - `src/atlas.ts` draws the full map and radar and handles zoom and waypoint placement. `src/ui.ts` updates the HUD. `src/main.ts` handles startup, menus and input. `src/style.css` styles the interface.
 
