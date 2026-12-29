@@ -50,7 +50,7 @@ export function snowAudio() {
   const clips: Partial<Record<Clip, AudioBuffer>> = {}
   const loops: Partial<Record<LoopName, Loop>> = {}
   function loadClip(context: AudioContext, name: Clip) {
-    fetch('/audio/' + name + '.wav')
+    fetch(import.meta.env.BASE_URL + 'audio/' + name + '.wav')
       .then((response) => response.arrayBuffer())
       .then((buffer) => context.decodeAudioData(buffer))
       .then((buffer) => {

@@ -306,7 +306,7 @@ function inventory() {
     `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
       state.cars.reduce((total, vehicle) => total + vehicle.load, 0),
-    )}<p>Use ${key(state.settings.keys.Deposit)} to transfer cargo at a snowmobile or bank gifts at the vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes. Witnesses report theft. Taking ${theft.alarmCount} presents in ${theft.windowSeconds} seconds triggers an alarm even without witnesses.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
+    )}<p>Press ${key(state.settings.keys.Deposit)} to transfer gifts at a snowmobile. At the lodge garage, the same key banks its cargo. Bank your sack separately at the lodge vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes. Witnesses report theft. Taking ${theft.alarmCount} presents in ${theft.windowSeconds} seconds triggers an alarm even without witnesses.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
     guns
       .map((gun, slot) =>
         info(
@@ -337,8 +337,11 @@ function workshop() {
   )
 }
 function garage() {
+  const banking = game.atLodgeGarage()
+    ? `Bank cargo here for one bolt per gift, or press ${key(state.settings.keys.Deposit)} on or beside a loaded snowmobile. Your sack stays with you.`
+    : 'Take loaded snowmobiles to the lodge garage to bank gifts.'
   return (
-    '<h2>Snowmobile garage</h2><p>Retrieve and repair a snowmobile here. Cargo travels with it. Earlier rides return to their home bays after two minutes away. Your last ride stays put.</p>' +
+    `<h2>Snowmobile garage</h2><p>${banking} Drive retrieves and repairs a snowmobile with its cargo.</p>` +
     state.cars
       .map((vehicle, index) =>
         info(
@@ -350,7 +353,10 @@ function garage() {
             '% · ' +
             vehicle.load +
             ' cargo',
-          button('drive-' + index, 'Drive', 'bright'),
+          (game.canBankCargo(vehicle)
+            ? button('bank-' + index, 'Bank cargo · +' + boltBalance(vehicle.load), 'bright bankCargo')
+            : '') +
+            button('drive-' + index, 'Drive', 'bright'),
         ),
       )
       .join('')
@@ -516,6 +522,10 @@ const menuActions: Record<string, (argument: string) => void> = {
   },
   job(id) {
     if (game.start(Number(id))) play()
+  },
+  bank(id) {
+    game.bankCargo(state.cars[Number(id)])
+    open('Garage')
   },
   drive(id) {
     if (game.deliver(Number(id))) play()

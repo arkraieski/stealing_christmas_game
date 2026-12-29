@@ -60,6 +60,10 @@ const missionRideIndex = 3
 export const theft = { windowSeconds: 45, alarmCount: 3, courierReach: 1.8, parcelHeight: 1 }
 const alarmTier = { depot: 2, freight: 2, blackout: 3, star: 4 }
 export const snowmobileReturnSeconds = 120
+// Include the lodge's main and overflow parking bays.
+const lodgeGarage = pt('garage')
+const garageRadius = 13
+const cargoReach = 4
 const parking = { playerClearance: 30, bayClearance: 2.2, checkSeconds: 1 }
 const finaleUnlockCount = 5
 const timing = {
@@ -565,31 +569,66 @@ export function createGame(
     patrols.clear()
     state.found = state.found.filter((item) => !/^(bulb|star|man)/.test(item))
   }
+  function bankGifts(count: number, source: 'vault' | 'garage') {
+    // Overflow still pays out so a full vault never blocks a delivery.
+    state.stored = min(storeMax(), state.stored + count)
+    if (source === 'vault' && state.job && goals().some((goal) => goal.id === 'stash')) {
+      state.job.vaultPayout = count
+      progress('stash')
+    } else {
+      state.credits += count
+      toast(count === 1 ? 'Banked 1 gift · +1 bolt' : 'Banked ' + count + ' gifts · +' + count + ' bolts')
+    }
+    save()
+  }
+
+  function nearbyRide() {
+    if (car()) return car()
+    let nearest: Ride | undefined
+    let closest = cargoReach
+    for (const vehicle of state.cars) {
+      const distance = dist(state, vehicle)
+      if (distance < closest) {
+        nearest = vehicle
+        closest = distance
+      }
+    }
+    return nearest
+  }
+
+  function atLodgeGarage(point: Point = state) {
+    return dist(point, lodgeGarage) <= garageRadius
+  }
+
+  function canBankCargo(vehicle: Ride) {
+    if (!vehicle.load || (state.job?.id === Mission.SleighRide && !awaitingEscape(state.job))) return false
+    return atLodgeGarage() && atLodgeGarage(vehicle)
+  }
+
+  function bankCargo(vehicle: Ride) {
+    if (!canBankCargo(vehicle)) return
+    const count = vehicle.load
+    vehicle.load = 0
+    bankGifts(count, 'garage')
+  }
+
   function deposit() {
-    let near = dist(state, pt('stash')) < 8
-    if (near) {
+    if (dist(state, pt('stash')) < 8) {
+      if (!state.bag) return toast('No gifts to bank')
       if (
-        ((state.job?.id === Mission.YuletideRedistribution && state.job.step < 3) ||
-          (state.job?.id === Mission.ChristmasEve && state.job.step < 7)) &&
-        state.bag
+        (state.job?.id === Mission.YuletideRedistribution && state.job.step < 3) ||
+        (state.job?.id === Mission.ChristmasEve && state.job.step < 7)
       ) {
         toast('Finish the other objectives before banking gifts')
         return
       }
-      // Overflow still pays out so a full vault never blocks a delivery.
-      const banked = state.bag
-      state.stored = min(storeMax(), state.stored + banked)
+      const count = state.bag
       state.bag = 0
-      if (banked && state.job && goals().some((goal) => goal.id === 'stash')) {
-        state.job.vaultPayout = banked
-        progress('stash')
-      } else {
-        state.credits += banked
-        toast(banked ? 'Banked ' + banked + ' gifts · +' + banked + ' bolts' : 'No gifts to bank')
-      }
-      save()
+      bankGifts(count, 'vault')
       return
     }
+    const vehicle = nearbyRide()
+    if (vehicle && canBankCargo(vehicle)) return bankCargo(vehicle)
     if (
       state.job?.id === Mission.YuletideRedistribution ||
       (state.job?.id === Mission.ChristmasEve && state.job.step >= 5)
@@ -597,7 +636,6 @@ export function createGame(
       toast('Keep marked parcels in your sack for the vault')
       return
     }
-    let vehicle = car() || state.cars.find((vehicle) => dist(vehicle, state) < 4)
     if (!vehicle) {
       toast('Stand by a snowmobile or the gift vault')
       return
@@ -628,7 +666,7 @@ export function createGame(
 
   function deliver(vehicleIndex: number) {
     const vehicle = state.cars[vehicleIndex]
-    const hill = dist(state, pt('garage')) < 5
+    const hill = atLodgeGarage()
     let { x, z } = snowmobileHomes[hill ? 0 : 1]
     if (
       state.cars.some(
@@ -1745,6 +1783,9 @@ export function createGame(
     keys,
     input,
     deliver,
+    atLodgeGarage,
+    canBankCargo,
+    bankCargo,
     stop,
     goals,
     objective,
@@ -1782,7 +1823,9 @@ export function createGame(
       }
     },
     get status() {
+      const vehicle = nearbyRide()
       return {
+        bankableCargo: vehicle && canBankCargo(vehicle) ? vehicle.load : 0,
         speed,
         flash,
         hit,

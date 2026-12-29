@@ -77,7 +77,7 @@ async function configureAndStart() {
   await wait(timing.loadMs)
   console.log(await page.locator('body').innerText())
   await shot('start')
-  assert.match(await page.locator('#labels').textContent(), /Starfall Square · 1143ft/)
+  assert.doesNotMatch(await page.locator('#labels').textContent(), /Starfall Square/)
 }
 
 async function checkJaxAndWaypoint() {
@@ -89,6 +89,7 @@ async function checkJaxAndWaypoint() {
   assert.equal(await page.locator('[data-do=restore]').count(), 0)
   await page.click('[data-do=armory]')
   await page.waitForFunction(() => document.querySelector('#labels')?.textContent.includes('Free ammo'))
+  assert.match(await page.locator('#labels').textContent(), /Free ammo · 56ft/)
   await press('i')
   await page.click('[data-do=armory]')
   await page.waitForFunction(() => !document.querySelector('#labels')?.textContent.includes('Free ammo'))
@@ -357,6 +358,7 @@ async function checkSnowmobile() {
       heat: 0,
     })
     state.settings.reduced = false
+    state.cars[0].load = 2
     localStorage.setItem(id, JSON.stringify(state))
   })
   await page.reload()
@@ -370,6 +372,12 @@ async function checkSnowmobile() {
       window.activeLoops.length === 4 && document.querySelector('.tach') && window.mixLevel() > 0.003,
   )
   assert.match(await page.locator('#gear').textContent(), /mph/)
+  await page.locator('#interact').filter({ hasText: 'Bank cargo · +2 Bolts' }).waitFor()
+  await shot('garage-bank')
+  await press('g')
+  await page.locator('#toast').filter({ hasText: 'Banked 2 gifts' }).waitFor()
+  await page.locator('#gear').filter({ hasText: 'Cargo 0/' }).waitFor()
+  assert.ok(await page.locator('.tach').isVisible(), 'Banking dismounted the player')
   // Identify the two 3.9 s motor clips independently of fetch order.
   await page.evaluate(() => {
     const clipSeconds = 3.9,
@@ -414,6 +422,39 @@ async function checkSnowmobile() {
   await shot('coasting')
   await press('p')
   await page.waitForFunction(() => window.mixLevel?.() === 0)
+}
+
+async function checkGarageTerminal(location) {
+  const terminal = await browser.newPage()
+  terminal.on('pageerror', (error) => errors.push(error.stack))
+  await terminal.goto('http://127.0.0.1:5173/')
+  await terminal.evaluate(async (location) => {
+    const { fresh, pt } = await import('/src/valley.ts')
+    const { x, z } = pt(location)
+    const save = Object.assign(fresh(), { x, z: z + 2.5, bag: 1 })
+    save.cars[0].load = 3
+    save.cars[1].load = 2
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  }, location)
+  await terminal.reload()
+  await terminal.click('.primary')
+  await terminal.locator('#interact').filter({ hasText: 'Garage' }).waitFor()
+  await terminal.keyboard.press('e')
+  await terminal.waitForSelector('[data-do=drive-1]')
+  if (location === 'auto') {
+    assert.equal(await terminal.locator('[data-do^="bank-"]').count(), 0)
+    assert.match(await terminal.locator('.content').textContent(), /lodge garage/)
+    await terminal.close()
+    return
+  }
+  await terminal.waitForSelector('[data-do=bank-0]')
+  assert.equal(await terminal.locator('[data-do=bank-1]').count(), 0)
+  await terminal.screenshot({ path: 'test-garage-terminal.png' })
+  await terminal.click('[data-do=bank-0]')
+  assert.equal(await terminal.locator('[data-do=bank-0]').count(), 0)
+  const saved = await terminal.evaluate(() => JSON.parse(localStorage.getItem('frostfall-v1auto')))
+  assert.deepEqual([saved.credits, saved.stored, saved.bag, saved.cars[0].load, saved.cars[1].load], [3, 3, 1, 0, 2])
+  await terminal.close()
 }
 
 async function checkNorthStar() {
@@ -539,6 +580,8 @@ try {
   await checkSleighbucks()
   await checkWanted()
   await checkSnowmobile()
+  await checkGarageTerminal('garage')
+  await checkGarageTerminal('auto')
   await checkSnowPatrol()
   await checkNorthStar()
   await checkVictoryAndWorkshop()

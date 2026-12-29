@@ -99,9 +99,65 @@ try {
     checkTheftReports()
     checkCouriersAndEscape()
     checkParking()
+    checkGarageBanking()
     checkPatrolSnowmobiles()
     checkNorthStar()
     return { failedMissions, completedDescent }
+
+    function checkGarageBanking() {
+      for (const index of [0, 1]) {
+        stageQuietTown()
+        const ride = player.cars[index]
+        const other = player.cars[1 - index]
+        Object.assign(player, {
+          x: ride.x, z: ride.z, mode: 'Drive', ride: index, lastRide: index,
+          bag: 2, credits: 5, stored: 39,
+        })
+        ride.load = 3
+        other.load = 1
+        tick()
+        if (index === 1) {
+          if (game.status.bankableCargo || game.canBankCargo(ride) || game.canBankCargo(other))
+            throw Error('Town garage offered cargo banking')
+          game.bankCargo(ride)
+          game.bankCargo(other)
+          press('KeyG')
+          if (ride.load || other.load !== 1 || player.bag !== 5 || player.credits !== 5 || player.stored !== 39)
+            throw Error('Town garage must transfer cargo without banking')
+          press('KeyE')
+          press('KeyG')
+          if (ride.load !== 3 || player.bag !== 2 || player.credits !== 5)
+            throw Error('Parked town snowmobile must still accept gifts')
+          continue
+        }
+        if (game.status.bankableCargo !== 3 || game.canBankCargo(other)) throw Error('Lodge garage range')
+        press('KeyG')
+        const saved = read()
+        if (player.credits !== 8 || player.stored !== 40 || player.bag !== 2 || other.load !== 1 ||
+            ride.load || game.status.bankableCargo || saved.cars[index].load || saved.credits !== 8 ||
+            saved.stored !== 40 || saved.ride !== index)
+          throw Error('Garage banking must only cash out local cargo and save the payout')
+        game.bankCargo(ride)
+        if (player.credits !== 8) throw Error('Duplicate payout')
+        press('KeyE')
+        ride.load = 1
+        press('KeyG')
+        if (game.car() || ride.load || player.credits !== 9 || player.bag !== 2) throw Error('Parked cargo')
+      }
+      stageQuietTown()
+      Object.assign(player, { x: 14, z: -312 })
+      const vehicle = player.cars[0]
+      vehicle.load = 3
+      player.job = { id: Mission.SleighRide, step: 3, done: [], pristine: true, time: 60 }
+      game.bankCargo(vehicle)
+      if (game.status.bankableCargo || player.credits || vehicle.load !== 3) throw Error('Mission freight sold')
+      player.job = { id: Mission.YuletideRedistribution, step: 3, done: [], pristine: true, time: 60 }
+      player.bag = 3
+      game.bankCargo(vehicle)
+      if (player.credits !== 3 || player.bag !== 3 || player.job?.step !== 3)
+        throw Error('Garage bypassed marked parcel delivery')
+      console.log('Passed lodge-only banking, town transfers, overflow, saved payout and mission protection')
+    }
 
     function checkPatrolSnowmobiles() {
       const models = render.scene.meshes.filter((mesh) => mesh.name === 'Patrol snowmobile')

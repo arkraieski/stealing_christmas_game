@@ -217,7 +217,11 @@ export function makeHUD(game: Game) {
           : player.weapon >= 0
             ? 'armed'
             : ''
-    set('#interact', status.prompt && !status.engine ? bind('Interact') + ' ' + status.prompt : '')
+    const prompts = []
+    if (status.prompt && !status.engine) prompts.push(bind('Interact') + ' ' + status.prompt)
+    if (status.bankableCargo)
+      prompts.push(bind('Deposit') + ' Bank cargo · +' + boltBalance(status.bankableCargo))
+    set('#interact', prompts.join('　'))
   }
 
   function gearTitle() {
@@ -270,7 +274,10 @@ export function makeHUD(game: Game) {
     const tach = status.engine
       ? `<div class="tach"><span><i style="width:${round(100 * status.engine.rev)}%"></i></span>${status.air ? 'Airborne' : (tachometer.idle + round(status.engine.rev * tachometer.range)) * tachometer.stepRpm + ' rpm'}</div>`
       : ''
-    set('#gear', `<b>${title}</b><div>${detail}</div>${tach}${extra}`)
+    const cargoHint = game.car()?.load && !status.bankableCargo && !player.job
+      ? '<div>Bank cargo at the lodge garage</div>'
+      : ''
+    set('#gear', `<b>${title}</b><div>${detail}</div>${tach}${extra}${cargoHint}`)
 
     set('#help', controlHints(status, sliding))
   }
@@ -282,7 +289,6 @@ export function makeHUD(game: Game) {
     }
   }
   function updateLabels(status: Status) {
-    const job = player.job
     let labels = '',
       goals = game.goals().sort((first, second) => dist(first, player) - dist(second, player)),
       focus = goals[0]
@@ -324,7 +330,6 @@ export function makeHUD(game: Game) {
       if (door || item.kind === 'facility' || item.kind === 'lift')
         label(item, item.name, door ? 3.75 : 2.65, false, door)
     }
-    if (!job && !player.waypoint && !tracked && player.z < -200) label(pt('tree'), 'Starfall Square', 79)
     set('#labels', labels)
   }
   return () => {

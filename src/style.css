@@ -327,6 +327,10 @@ small {
   padding: 0.48em 0.92em;
   clip-path: polygon(5% 0, 100% 0, 95% 100%, 0 100%);
 }
+.bankCargo {
+  margin-right: 0.45em;
+  background: var(--teal);
+}
 .bright:hover,
 .bright:focus-visible {
   background: white;

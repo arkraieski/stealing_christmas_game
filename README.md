@@ -6,7 +6,17 @@ A desktop first-person holiday heist game set in Frostfall Valley. The ski trail
 
 Use Node 22.12+ and a desktop browser with WebGL 2. Run `npm ci` and `npm run dev -- --host 127.0.0.1`. Open the address printed by Vite. Use the same origin when returning to your game. Changing between localhost and 127.0.0.1, changing ports, or using another browser creates a separate save.
 
-`npm run build` checks TypeScript and produces a static site in `dist/`. Serve that directory from the web root or use `npm run preview`. The character-free title illustration, fonts, snow sounds and engine loops are bundled locally. No external service is needed at runtime.
+`npm run build` checks TypeScript and produces a static site in `dist/`. Serve it at the domain root or under a project path, or use `npm run preview` locally. The character-free title illustration, fonts, snow sounds and engine loops are bundled locally. No external service is needed at runtime.
+
+## Deploy to GitHub Pages
+
+The game is a static site. The production build uses relative asset paths so a project URL such as `https://OWNER.github.io/REPO/` works without hard-coding a repository name.
+
+1. Choose a GitHub repository and set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. GitHub Free supports Pages for public repositories. Check the visibility of your source and published site before pushing.
+2. Commit the project, including `.github/workflows/pages.yml`, and push `main` to that repository. Subsequent pushes to `main` redeploy the game.
+3. Open **Actions → Deploy game to GitHub Pages** for the deployment URL. If the workflow was already on GitHub before Pages was enabled, choose **Run workflow** on `main`.
+
+The workflow builds from the lockfile with Node 22 and publishes only `dist/`. Saves and settings stay in the player's browser. A localhost save will not appear automatically on the hosted site.
 
 ## Your first run
 
@@ -29,7 +39,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Snowmobile throttle, steering, brake | W, A/D, Space |
 | Slow down, then reverse the snowmobile | Hold S |
 | Face forward on skis, sled or snowmobile | Middle mouse |
-| Transfer gifts at a snowmobile or bank them at the vault | G |
+| Transfer gifts, bank snowmobile cargo at the lodge garage, or bank your sack at the vault | G |
 | Choose weapon | 1–8 or mouse wheel |
 | Holster or draw last weapon | H |
 | Send Jax to the lair or call him back | J |
@@ -59,6 +69,8 @@ Press I and choose **Mark Armory** for an optional marker. It clears when you re
 Watch the pickup prompt. **Witness nearby** means a civilian or officer can see you. Taking the present triggers one cane. Even unseen, taking **three presents within 45 seconds** trips the parcel alarm. The prompt warns you before the pickup. Witnessed vandalism also triggers one cane. Repeat reports restart the search without adding canes.
 
 Each collectible present respawns at its original location after two minutes of active play, even in districts with low cheer. Saves preserve the remaining time. Marked parcels already collected for an active job wait until the job ends.
+
+At the **lodge garage**, press **G** on or beside a loaded snowmobile, or use **Bank cargo** at the terminal. This banks that snowmobile’s gifts and leaves your sack alone. At the town garage and elsewhere, **G** transfers gifts between your sack and the snowmobile. Sleigh Ride freight must go to the mission delivery point.
 
 The lightning icon counts bolts. Banking gifts earns one bolt per gift, even when the vault is full. Excess gifts convert directly to bolts. You can also earn bolts by completing operations. Spend them on Workshop upgrades or hot cocoa.
 
