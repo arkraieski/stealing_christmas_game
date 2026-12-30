@@ -139,6 +139,7 @@ export const Upgrade = {
   Radar: 6,
   GhostRun: 7,
   GoldCuffs: 8,
+  TwinTips: 9,
 } as const
 export const scopeMagnification = 4
 export const reserveMagazines = 5
@@ -163,6 +164,7 @@ export const upgrades: readonly [name: string, description: string, cost: number
   ['Radar', 'Show patrols and secrets', 3],
   ['Ghost run', 'Open the west forest chute', 2],
   ['Gold cuffs', 'Deluxe jacket trim', 1],
+  ['Twin-tip skis', 'Spin faster off jumps and land switch. Swap skis in Inventory.', 10],
 ]
 export const bindings: Record<string, string> = {
   Forward: 'KeyW',
@@ -425,6 +427,7 @@ export function fresh() {
     pitch: 0.225,
     hp: playerHealth.max,
     comet: false,
+    twinTips: false,
     jaxFollowing: true,
     mode: 'Boots',
     ride: -1,

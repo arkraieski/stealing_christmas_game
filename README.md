@@ -26,6 +26,10 @@ Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to
 
 The lift west of the main run goes both ways. The blue park has jumps, the black eastern run starts steep and the purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
 
+**Park jumps.** Start a carve with A or D just before the lip and keep holding through takeoff to spin. Release to slow the rotation or press the other direction to check it faster. The same technique works with a Space jump at speed. Aim to land with your skis lined up with your direction of travel. Landing sideways can cause a wipeout.
+
+**Twin-tip skis** cost 10 bolts in the Workshop and equip automatically. They rotate faster and let you land a half turn facing uphill while sliding downhill. The HUD shows **Switch** when you're skiing backward. W keeps you moving and S brakes. Swap between twin tips and the original all-mountain skis for free in Inventory while grounded. Racing edges work with both pairs.
+
 ## Default controls
 
 | Action | Input |

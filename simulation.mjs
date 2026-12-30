@@ -104,6 +104,7 @@ try {
     checkNorthStar()
     checkSnowmanImpacts()
     checkTreeHeist()
+    checkSkiSpins()
     return { failedMissions, completedDescent }
 
     function checkGarageBanking() {
@@ -481,6 +482,56 @@ try {
         }
       }
       console.log('Horizon stable through full turns after banking')
+    }
+
+    function checkSkiSpins() {
+      stageQuietTown()
+      function jump(twinTips, carve, releaseAfter = Infinity) {
+        game.start(Mission.DownhillDash)
+        Object.assign(player, {
+          x: run(1, -225), z: -263, hp: 100, twinTips,
+          up: twinTips ? [Upgrade.TwinTips] : [],
+        })
+        const step = () => game.frame(1 / 120)
+        game.input('KeyW')
+        for (let frame = 0; frame < 750 && !game.status.air; frame++) {
+          if (player.z >= -227) game.input(carve)
+          step()
+        }
+        if (!game.status.air) throw Error('Missed park takeoff')
+        const start = game.status.heading
+        const lookOffset = player.yaw - start
+        let frames = 0
+        while (game.status.air && frames < 300) {
+          if (++frames === releaseAfter) game.keys.delete(carve)
+          step()
+        }
+        game.keys.delete(carve)
+        if (game.status.air || Math.abs(player.yaw - game.status.heading - lookOffset) > 1e-6)
+          throw Error('Spin disrupted free look or failed to land')
+        return {
+          degrees: (game.status.heading - start) * 180 / Math.PI,
+          x: player.x, z: player.z, frames,
+        }
+      }
+      const standard = jump(false, 'KeyD')
+      const early = jump(true, 'KeyD', 4)
+      if (game.status.fallen || game.status.ridingSwitch) throw Error('Failed to check spin on release')
+      const held = jump(true, 'KeyD')
+      if (held.degrees < 150 || held.degrees > 210 || standard.degrees < 30 ||
+          held.degrees <= standard.degrees || early.degrees >= held.degrees / 2)
+        throw Error('Ski rotation did not respond to equipment or release')
+      for (const other of [early, standard])
+        if (other.frames !== held.frames || other.x !== held.x || other.z !== held.z)
+          throw Error('Air rotation changed momentum')
+      tick(10)
+      if (!game.status.ridingSwitch || player.z <= held.z || game.status.speed < 12)
+        throw Error('Lost downhill momentum after switch landing')
+      const left = jump(true, 'KeyA')
+      if (left.degrees > -150 || !game.status.ridingSwitch) throw Error('Failed left spin')
+      jump(true, 'KeyD', 26)
+      if (!game.status.fallen || game.status.ridingSwitch) throw Error('Sideways landing escaped wipeout')
+      console.log('Passed park spins, release control, flight path, switch landing and edge catch')
     }
 
     function checkLodgeAndSave() {
@@ -1547,12 +1598,14 @@ try {
       oldSave.reserve.pop()
       oldSave.reserve[0] = 0
       delete oldSave.giftRespawns
+      delete oldSave.twinTips
       oldSave.elapsed = 45
       oldSave.found = ['gift15', 'sock0']
       delete oldSave.lastWeapon
       delete oldSave.search
       localStorage.setItem('frostfall-v1legacy', JSON.stringify(oldSave))
       const updated = read('legacy')
+      if (updated.twinTips !== false) throw Error('Legacy saves should start on all-mountain skis')
       const slot = Weapon.NorthStar
       if (!updated.owned.includes(slot) || updated.ammo[slot] !== guns[slot].clip ||
           updated.reserve[slot] !== guns[slot].clip * reserveMagazines || updated.reserve[0] !== 0)

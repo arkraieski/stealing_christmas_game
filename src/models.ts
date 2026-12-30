@@ -172,10 +172,23 @@ export function patrolSnowmobile(index: number) {
   vehicle.setEnabled(false)
   return { vehicle, rider: rider.mesh, lamps }
 }
-export function snowGear(mode: string, comet: boolean) {
+export function snowGear(mode: string, comet: boolean, twinTips: boolean) {
   const geometry = new Geo()
   if (mode === 'Skis')
     for (let side of [-1, 1]) {
+      const x = side * 0.27
+      if (twinTips) {
+        const blue = 0x1167af
+        geometry.box(x, -0.85, 0, 0.21, 0.07, 3.86, blue, 0.72)
+        for (const end of [-1, 1]) {
+          geometry.box(x, -0.81, end * 1.19, 0.07, 0.02, 1.4, 0x58edff, 0.9)
+          for (const offset of [1.49, 1.65])
+            geometry.box(x, -0.795, end * offset, 0.21, 0.018, 0.06, gold, 0.88)
+          geometry.line([x, -0.85, end * 1.89], [x, -0.7, end * 2.21], 0.103, blue, 0.72)
+          geometry.box(x, -0.67, end * 2.21, 0.206, 0.08, 0.05, gold, 0.88)
+        }
+        continue
+      }
       geometry.box(side * 0.27, -0.85, 1.26, 0.186, 0.07, 1.59, red, 0.72)
       geometry.box(side * 0.27, -0.81, 1.52, 0.08, 0.02, 0.94, snow)
       geometry.line([side * 0.27, -0.85, 2], [side * 0.27, -0.72, 2.28], 0.092, red, 0.7)

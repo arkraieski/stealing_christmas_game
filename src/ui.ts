@@ -230,6 +230,7 @@ export function makeHUD(game: Game) {
     if (player.ride === player.job?.treeRide) return 'Tree secured'
     if (player.weapon >= 0) return guns[player.weapon].name
     if (game.car()) return 'Snowmobile'
+    if (player.mode === 'Skis') return player.twinTips ? 'Twin-tip Skis' : 'All-mountain Skis'
     if (player.mode === 'Boots') return player.bag ? 'Present' : 'Holstered'
     if (player.mode === 'Sled') return player.comet ? 'Comet sled' : 'Freighter sled'
     return player.mode
@@ -268,15 +269,17 @@ export function makeHUD(game: Game) {
 
   function updateGear(status: Status) {
     const sliding = player.mode === 'Skis' || player.mode === 'Sled'
-    const movement = displayUnits[player.settings.units].speed(status.speed) + ' · ' + surface(player.x, player.z)
+    const surfaceLabel = status.air && sliding ? 'Airborne' : surface(player.x, player.z)
+    const movement = displayUnits[player.settings.units].speed(status.speed) + ' · ' + surfaceLabel
 
     const title = gearTitle()
     const detail = gearDetail(status, movement)
+    const aerial = status.spinDegrees ? status.spinDegrees + '°' : status.ridingSwitch ? 'Switch' : ''
     const extra = game.car()
       ? 'Hull ' + game.car().hp + '% · Cargo ' + game.car().load + '/' + game.cargoLimit()
       : sliding && player.weapon >= 0
-        ? player.mode + ' · ' + movement
-        : ''
+        ? (aerial || player.mode) + ' · ' + movement
+        : aerial
     const tach = status.engine
       ? `<div class="tach"><span><i style="width:${round(100 * status.engine.rev)}%"></i></span>${status.air ? 'Airborne' : (tachometer.idle + round(status.engine.rev * tachometer.range)) * tachometer.stepRpm + ' rpm'}</div>`
       : ''

@@ -142,12 +142,12 @@ export function createSceneModels(
     const drop = quiet ? 0 : weapons.dip ** 2 * (3 - 2 * weapons.dip)
 
     const tree = carryingTree(state.job)
-    const key = [state.mode, shown, carrying, goldCuffs, state.comet, tree].join()
+    const key = [state.mode, shown, carrying, goldCuffs, state.comet, state.twinTips, tree].join()
     if (model !== key) {
       if (strappedFir.parent === hands) strappedFir.parent = null
       hands?.dispose()
       gear?.dispose()
-      gear = sliding ? snowGear(state.mode, state.comet) : undefined
+      gear = sliding ? snowGear(state.mode, state.comet, state.twinTips) : undefined
       if (gear) gear.parent = camera
       model = key
 

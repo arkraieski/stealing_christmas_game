@@ -292,6 +292,37 @@ async function checkSleighbucks() {
   assert.equal(await page.locator('[data-do=home]').isEnabled(), true)
 }
 
+async function checkSkiRack() {
+  const park = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  park.on('pageerror', (error) => errors.push(error.stack))
+  await park.goto('http://127.0.0.1:5173/')
+  await park.evaluate(async () => {
+    const { fresh, run } = await import('/src/valley.ts')
+    const save = { ...fresh(), x: run(1, -225), z: -243, pitch: 0.49, credits: 10 }
+    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+  })
+  await park.reload()
+  await park.click('.primary')
+  await park.waitForSelector('#gear')
+  await park.keyboard.press('i')
+  await park.getByRole('button', { name: 'Twin tips · 10 bolts' }).click()
+  const pair = park.locator('article').filter({ hasText: 'Twin-tip skis' })
+  await pair.getByRole('button', { name: '10 bolts' }).click()
+  await pair.filter({ hasText: 'Fitted' }).waitFor()
+  assert.match(await park.locator('.boltBalance').textContent(), /0 Bolts/)
+  await park.click('[data-do=Inventory]')
+  await park.getByRole('button', { name: 'Equip all-mountain' }).click()
+  await park.getByRole('button', { name: 'Equip twin tips' }).click()
+  await park.reload()
+  await park.click('.primary')
+  await park.waitForSelector('#gear')
+  await park.keyboard.press('q')
+  await park.locator('#gear').filter({ hasText: 'Twin-tip Skis' }).waitFor()
+  await park.screenshot({ path: 'test-twin-tips.png' })
+  await park.close()
+  console.log('Passed 10-bolt twin tips, free ski switching and saved selection')
+}
+
 async function checkTreeHeist() {
   const scene = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   scene.on('pageerror', (error) => errors.push(error.stack))
@@ -645,6 +676,7 @@ try {
   await checkNorthStar()
   await checkVictoryAndWorkshop()
   await checkTreeHeist()
+  await checkSkiRack()
   await checkDefeat('Busted')
   await checkDefeat('Wasted')
   assert.deepEqual(errors, [])

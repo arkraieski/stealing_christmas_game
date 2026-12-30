@@ -40,7 +40,7 @@ import { updatePopulation, moveAgent, warnCouriers } from './agents'
 import { createCollisionMap } from './collision'
 import { type World, type Thing, type Agent, underRoof } from './world'
 import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
-import { glide, tangentSpeed, crossesLip } from './ski'
+import { glide, tangentSpeed, crossesLip, SkiSpin } from './ski'
 import { Patrol, maxHeat, manhuntTier, clearSight } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
@@ -264,6 +264,8 @@ export function createGame(
     pressed = (binding: string) => keys.has(state.settings.keys[binding]),
     rand = Math.random
   const weapons = new Weapons(state)
+  const spin = new SkiSpin()
+  let ridingSwitch = false
   const patrols = new Patrol(state, people, walls, blocked, (point) => underRoof(world, point))
   // A dismount transfers the whole suspension and drivetrain to the world model.
   const coasting = new WeakMap<Ride, Snowmobile>()
@@ -338,6 +340,8 @@ export function createGame(
     zoomMix = 0
   }
   function still() {
+    spin.reset()
+    ridingSwitch = false
     motor = new Snowmobile()
     speed = vx = vz = vy = air = roll = bank = fallen = scrape = turn = stride = viewSpeed = 0
     stop()
@@ -1022,12 +1026,14 @@ export function createGame(
   }
   function mode(name: string) {
     if (car() || transit || fallen > 0) return
+    if (air && (state.mode === 'Skis' || name === 'Skis')) return
     if (state.mode === 'Sled' && state.bag > sackCapacity()) {
       toast('Move sled cargo to a snowmobile first')
       return
     }
     if (!ski(state)) heading = state.heading = state.yaw
     state.mode = state.mode === name ? 'Boots' : name
+    ridingSwitch = false
     turn = scrape = 0
     roll = 0
     toast(
@@ -1077,8 +1083,7 @@ export function createGame(
       vy =
         tangentSpeed(state.x, state.z, vx, vz) +
         (ski(state) ? movement.skiJumpVelocity : movement.jumpVelocity)
-      air = 0.001
-      sound('jump')
+      takeOff()
     }
     if (key === 'Reload') weapons.refill()
     if (key === 'Interact') near()?.act()
@@ -1093,8 +1098,16 @@ export function createGame(
       toast('Lift arrival')
     }
   }
+  function takeOff() {
+    air = movement.airborneGap
+    if (state.mode === 'Skis')
+      spin.launch(turn, +pressed('Right') - +pressed('Left'), speed, state.twinTips)
+    sound('jump')
+  }
   function slideDownhill(forwardInput: number, strafeInput: number, dt: number) {
     const sledding = state.mode === 'Sled'
+    if (!air && ridingSwitch && (!state.twinTips || vx * sin(heading) + vz * cos(heading) >= 0))
+      ridingSwitch = false
     const slide = glide(
       {
         x: state.x,
@@ -1109,6 +1122,8 @@ export function createGame(
         racing: sledding ? state.comet : hasUpgrade(Upgrade.RacingEdges),
         storm: state.weather === Weather.Blizzard,
         airborne: air > 0,
+        spin: sledding ? undefined : spin,
+        ridingSwitch,
       },
       dt,
     )
@@ -1254,7 +1269,10 @@ export function createGame(
       if (air <= 0) {
         const closing = tangentSpeed(state.x, state.z, vx, vz) - vy
         const sideways = abs(vx * cos(heading) - vz * sin(heading))
+        const landing = state.mode === 'Skis' ? spin.land(heading, vx, vz, state.twinTips) : null
+        ridingSwitch = landing?.ridingSwitch ?? false
         if (
+          landing?.caughtEdge ||
           closing > landingRules.hardSpeed ||
           (ski(state) && sideways > landingRules.sidewaysSpeed && closing > landingRules.sidewaysClosing)
         )
@@ -1272,8 +1290,7 @@ export function createGame(
         takeoff.minVertical,
         takeoff.maxVertical,
       )
-      air = movement.airborneGap
-      sound('jump')
+      takeOff()
     }
 
     return impact
@@ -1394,6 +1411,8 @@ export function createGame(
       sound('crash')
       if (ski(state)) {
         fallen = movement.wipeoutSeconds
+        spin.reset()
+        ridingSwitch = false
         vx = vz = speed = turn = scrape = 0
         toast('Wipeout!')
       }
@@ -1969,6 +1988,8 @@ export function createGame(
         fallen,
         scrape,
         heading: car()?.yaw ?? heading,
+        spinDegrees: round(abs(spin.angle) * 180 / PI),
+        ridingSwitch,
         get coastingEngine() {
           return coastingEngine()
         },

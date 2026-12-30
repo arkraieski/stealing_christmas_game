@@ -1,4 +1,4 @@
-import { abs, clamp, cos, ground, hypot, jumps, max, min, run, sin, surface } from './valley'
+import { abs, clamp, cos, ground, hypot, jumps, max, min, PI, run, sin, surface } from './valley'
 
 export type SnowContact = 'Groomed' | 'Ice' | 'Powder' | 'Road'
 
@@ -32,6 +32,62 @@ const scrapeMix = { braking: 0.91, edge: 0.6, sliding: 0.11 }
 const pushAcceleration = 5.6,
   pushFalloff = 0.63
 
+const radians = PI / 180
+const freestyle = {
+  minSpeed: 4,
+  minEdge: 0.12,
+  baseSpinFraction: 0.75,
+  spinRate: 86 * radians,
+  twinRate: 310 * radians,
+  releaseDamping: 10,
+  counterDamping: 22,
+  forwardTolerance: 68 * radians,
+  switchTolerance: 50 * radians,
+}
+
+// Set angular momentum at takeoff. Holding the carve keeps the skier tucked.
+// Opening up or countersteering slows the spin without bending the flight path.
+export class SkiSpin {
+  angle = 0
+  private rate = 0
+
+  launch(edge: number, input: number, speed: number, twinTips: boolean) {
+    this.reset()
+    if (speed < freestyle.minSpeed || edge * input < freestyle.minEdge) return
+    const rate = twinTips ? freestyle.twinRate : freestyle.spinRate
+    const { baseSpinFraction } = freestyle
+    this.rate = input * rate * (baseSpinFraction + (1 - baseSpinFraction) * abs(edge))
+  }
+
+  steer(input: number, dt: number) {
+    if (!this.rate) return
+    if (input * this.rate <= 0) {
+      const damping = input ? freestyle.counterDamping : freestyle.releaseDamping
+      this.rate *= Math.exp(-damping * dt)
+    }
+    const rotation = this.rate * dt
+    this.angle += rotation
+    return rotation
+  }
+
+  land(heading: number, vx: number, vz: number, twinTips: boolean) {
+    const speed = hypot(vx, vz)
+    const alignment = (vx * sin(heading) + vz * cos(heading)) / max(speed, Number.EPSILON)
+    const backwards = alignment < 0
+    const tolerance = backwards ? freestyle.switchTolerance : freestyle.forwardTolerance
+    const caughtEdge =
+      speed >= freestyle.minSpeed &&
+      this.angle !== 0 &&
+      (abs(alignment) < cos(tolerance) || (backwards && !twinTips))
+    this.reset()
+    return { caughtEdge, ridingSwitch: twinTips && backwards && !caughtEdge }
+  }
+
+  reset() {
+    this.angle = this.rate = 0
+  }
+}
+
 // Average the tangent under the running length of a ski. A point sample near a
 // triangle seam or at the edge of a ramp shouldn't flip the direction of gravity.
 export function gradient(x: number, z: number) {
@@ -63,6 +119,8 @@ type Input = {
   racing: boolean
   storm: boolean
   airborne: boolean
+  spin?: SkiSpin
+  ridingSwitch?: boolean
 }
 
 export function glide(input: Input, dt: number) {
@@ -83,7 +141,9 @@ export function glide(input: Input, dt: number) {
   const speed = hypot(input.vx, input.vz)
   const edge = input.side + (input.turn - input.side) * (1 - Math.exp(-dt * equipment.edgeResponse))
   const turnRate = equipment.turnRate / (1 + speed * carving.speedPenalty)
-  const steering = edge * turnRate * dt * (airborne ? carving.airControl : 1)
+  const steering = airborne
+    ? (input.spin?.steer(input.turn, dt) ?? edge * turnRate * dt * carving.airControl)
+    : edge * turnRate * dt
   const heading = input.heading + steering
   if (airborne) return { vx: input.vx, vz: input.vz, heading, steering, edge, scrape: 0 }
   const slope = gradient(x, z)
@@ -101,7 +161,10 @@ export function glide(input: Input, dt: number) {
     (brake ? scrapeMix.braking : 0) + abs(edge) * scrapeMix.edge + abs(across) * scrapeMix.sliding,
   )
   across *= Math.exp(-dt * (edges.damping + (brake ? carving.brakeDamping : 0)))
-  if (input.push > 0) along += dt * max(0, pushAcceleration - pushFalloff * along)
+  if (input.push > 0) {
+    const direction = input.ridingSwitch ? -1 : 1
+    along += direction * dt * max(0, pushAcceleration - pushFalloff * along * direction)
+  }
   const drag = equipment.drag * terrain.drag
   const resistance = terrain.friction + drag * speed * speed + abs(edge) * speed * carving.edgeDrag
   const current = hypot(along, across)

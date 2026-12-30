@@ -290,6 +290,13 @@ function missions() {
       .join('')
   )
 }
+function skiRack() {
+  const pair = state.twinTips ? 'Twin tips' : 'All-mountain'
+  const action = game.hasUpgrade(Upgrade.TwinTips)
+    ? button('skis', state.twinTips ? 'Equip all-mountain' : 'Equip twin tips')
+    : button('Workshop', 'Twin tips · ' + upgrades[Upgrade.TwinTips][2] + ' bolts')
+  return info('Skis · ' + pair, action)
+}
 function inventory() {
   const atLocker = dist(state, pt('locker')) < facilityRange && !game.car()
   const atCafe = dist(state, pt('sleighbucks')) < facilityRange && !game.car()
@@ -309,7 +316,7 @@ function inventory() {
   const supply = `<div class="supply"><div><h3>Armory · Free ammo</h3><p>${directions} Press ${interact} to refill magazines and reserves.</p></div>${ammoMarker}</div>
     <div class="supply"><div><h3>Sleighbucks · Hot cocoa · ${playerHealth.drinkCost} bolt</h3><p>Press ${interact} at the counter in town to fully heal. ${state.heat ? 'Lose the patrol first.' : 'You need zero heat.'}</p></div>${cafeMarker}</div>`
   return (
-    `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
+    `<h2>Inventory</h2>${supply}${info('Jax · ' + (state.jaxFollowing ? 'Following' : 'At the lair'), button('jax', state.jaxFollowing ? 'Send to lair' : 'Call Jax'))}${info('Presents', state.bag + ' / ' + game.capacity())}${skiRack()}${info('Sled', (state.comet ? 'Comet · 5' : 'Freighter · 9') + ' extra slots　' + (game.hasUpgrade(Upgrade.CometSled) ? button('sled', 'Switch') : ''))}${info('Gift vault', state.stored + ' / ' + game.storeMax())}${info(
       'Snowmobile cargo',
       state.cars.reduce((total, vehicle) => total + vehicle.load, 0),
     )}<p>Press ${key(state.settings.keys.Deposit)} to transfer gifts at a snowmobile. At the lodge garage, the same key banks its cargo. Bank your sack separately at the lodge vault. Each gift earns one bolt, even when the vault is full. Presents respawn after two minutes. Witnesses report theft. Taking ${theft.alarmCount} presents in ${theft.windowSeconds} seconds triggers an alarm even without witnesses.</p><h3 class="weaponsTitle">Weapons</h3><p>Use ${key(state.settings.keys.Reload)} to move reserve ammo into your magazine.</p>` +
@@ -332,14 +339,18 @@ function inventory() {
   )
 }
 function workshop() {
+  function item(index: number) {
+    const [name, description, cost] = upgrades[index]
+    const owned = index === Upgrade.TwinTips && !state.twinTips ? 'Owned' : 'Fitted'
+    const action = game.hasUpgrade(index)
+      ? owned
+      : button('buy-' + index, cost + (cost === 1 ? ' bolt' : ' bolts'), 'bright')
+    return `<article><div><h3>${name}</h3><p>${description}</p></div>${action}</article>`
+  }
   return (
     '<h2>Workshop</h2><p>Buy permanent upgrades here. Earn bolts from jobs and discoveries, or bank presents for one bolt each.</p>' +
-    upgrades
-      .map(
-        ([name, description, cost], index) =>
-          `<article><div><h3>${name}</h3><p>${description}</p></div>${game.hasUpgrade(index) ? 'Fitted' : button('buy-' + index, cost + (cost === 1 ? ' bolt' : ' bolts'), 'bright')}</article>`,
-      )
-      .join('')
+    item(Upgrade.TwinTips) +
+    upgrades.map((_, index) => index === Upgrade.TwinTips ? '' : item(index)).join('')
   )
 }
 function garage() {
@@ -476,6 +487,8 @@ function switchSled() {
   open('Inventory')
 }
 function purchaseUpgrade(index: number) {
+  if (game.hasUpgrade(index)) return
+  if (index === Upgrade.TwinTips && game.status.air) return toast('Land before changing skis')
   const [, , cost] = upgrades[index]
   if (state.credits < cost) {
     toast('Need ' + (cost - state.credits) + ' more bolts')
@@ -483,6 +496,10 @@ function purchaseUpgrade(index: number) {
   }
   state.credits -= cost
   state.up.push(index)
+  if (index === Upgrade.TwinTips) {
+    state.twinTips = true
+    toast('Twin tips fitted')
+  }
   if (index === Upgrade.CometSled) state.comet = state.bag <= 11
   if (index === Upgrade.Arsenal) state.owned = guns.map((_, index) => index)
   game.save()
@@ -519,6 +536,13 @@ const menuActions: Record<string, (argument: string) => void> = {
   load: loadCheckpoint,
   quit: quitToTitle,
   sled: switchSled,
+  skis() {
+    if (!game.hasUpgrade(Upgrade.TwinTips)) return
+    if (game.status.air) return toast('Land before changing skis')
+    state.twinTips = !state.twinTips
+    game.save()
+    open('Inventory')
+  },
   bind(binding) {
     rebind = binding
     menu.querySelector('[data-do="bind-' + binding + '"] kbd')!.textContent = 'Press…'
