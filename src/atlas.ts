@@ -4,6 +4,7 @@ import {
   pt,
   sin,
   positions,
+  parkOrange,
   run,
   rows,
   cols,
@@ -14,6 +15,7 @@ import {
   valleyLimits,
 } from './valley'
 
+const parkColor = '#' + parkOrange.toString(16)
 const atlas = {
   centerZ: -76,
   width: 500,
@@ -108,7 +110,7 @@ export function map(canvas: HTMLCanvasElement, game: Game, mini = false, view = 
     for (let runIndex = 0; runIndex < 4; runIndex++)
       line(
         Array.from({ length: 128 }, (_, sample) => [run(runIndex, -46 - 2 * sample), -46 - 2 * sample]),
-        ['#6beaa9', '#4699f4', '#aeb6c9', '#bf91ef'][runIndex],
+        ['#6beaa9', parkColor, '#aeb6c9', '#bf91ef'][runIndex],
         3,
       )
     line(
@@ -268,11 +270,27 @@ export function map(canvas: HTMLCanvasElement, game: Game, mini = false, view = 
     }
     for (let [x, str] of [
       [0, 'Easy'],
-      [-51, 'Park'],
       [56, 'Expert'],
       [-111, 'Ghost'],
     ] as const)
       text(x, -152, str, '#ccdeff')
+
+    const size = 1 / Math.sqrt(view.zoom)
+    context.save()
+    context.translate(run(1, -175), -175)
+    context.scale(size, -size)
+    context.beginPath()
+    context.ellipse(0, 0, 18, 9, 0, 0, 2 * Math.PI)
+    context.fillStyle = parkColor
+    context.fill()
+    context.strokeStyle = '#081826'
+    context.lineWidth = 1.5
+    context.stroke()
+    context.font = 'bold 10px Barlow'
+    context.textAlign = 'center'
+    context.fillStyle = '#081826'
+    context.fillText('Park', 0, 3.5)
+    context.restore()
   }
 
   function drawNavigation() {

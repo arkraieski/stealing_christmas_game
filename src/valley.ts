@@ -56,8 +56,9 @@ export const run = (runIndex: number, z: number) => {
     clamp(4 * (1 - progress))
   )
 }
+export const parkOrange = 0xffa51a
 export const jumps = [-225, -151, -92]
-// The upper park follows a diagonal through the blue run. Distances along
+// The upper park follows a diagonal across the run. Distances along
 // the rail are horizontal metres measured downhill from the kicker lip.
 export const kicker = {
   x: -29.4, z: -274, yaw: -0.68, approach: 5, drop: 1,
@@ -432,9 +433,9 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Park Session',
-    description: `Slide the rail, pull off a spin and land ${parkChallenge.jumps} jumps in the blue park. Take as many laps as you like. Stay on your feet for a bonus bolt.`,
+    description: `Slide the rail, pull off a spin and land ${parkChallenge.jumps} jumps in the terrain park. Take as many laps as you like. Stay on your feet for a bonus bolt.`,
     reward: 4,
-    objective: 'Land tricks in the blue park',
+    objective: 'Land tricks in the terrain park',
     steps: parkChallenge.jumps + 2,
   },
 ]

@@ -14,6 +14,7 @@ import {
   hypot,
   ground,
   snowfield,
+  parkOrange,
   parkPosition,
   kicker,
   run,
@@ -814,7 +815,19 @@ function buildTrails(site: Site) {
         const { along, across } = parkPosition(x, z)
         if (along < 0 && along > -2 * kicker.approach && abs(across) < kicker.halfWidth) continue
         const y = ground(x, z)
-        geometry.box(x, y + 1, z, 0.11, 2, 0.11, dark)
+        const postHeight = index === 1 ? 1.38 : 2
+        geometry.box(x, y + postHeight / 2, z, 0.11, postHeight, 0.11, dark)
+        if (index === 1) {
+          // Freestyle terrain uses an orange oval on both faces of the sign.
+          geometry.box(x, y + 1.65, z, 0.92, 0.63, 0.09, dark)
+          for (const face of [z - 0.05, z + 0.05]) {
+            const rim = (angle: number): VertexPosition =>
+              [x + 0.41 * cos(angle), y + 1.65 + 0.25 * sin(angle), face]
+            for (let i = 0; i < 16; i++)
+              geometry.tri([x, y + 1.65, face], rim(i * PI / 8), rim((i + 1) * PI / 8), parkOrange, 0.85)
+          }
+          continue
+        }
         geometry.box(
           x,
           y + 1.65,
@@ -822,7 +835,7 @@ function buildTrails(site: Site) {
           0.62,
           0.63,
           0.09,
-          [0x37da69, 0x239fff, 0x141831, 0xbc5ad9][index],
+          index === 0 ? 0x37da69 : index === 2 ? 0x141831 : 0xbc5ad9,
           0.67,
         )
       }

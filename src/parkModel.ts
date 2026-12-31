@@ -1,8 +1,7 @@
 import { type Geo, type VertexPosition, dark, snow, gold, red } from './render'
-import { ground, kicker, parkPoint } from './valley'
+import { ground, kicker, parkOrange, parkPoint } from './valley'
 import { rail, railSurface } from './parkRail'
 
-const dye = 0x218ddd
 const steel = 0xacd5eb
 const enamel = 0x12578e
 
@@ -30,12 +29,12 @@ function buildKicker(geometry: Geo) {
       const left = widths[column - 1]
       const right = widths[column]
       const onShoulder = left === -edge || right === edge
-      const color = to === 0 ? dye : onShoulder || to === drop ? 0x9fc3ec : snow
+      const color = to === 0 ? parkOrange : onShoulder || to === drop ? 0x9fc3ec : snow
       geometry.quad(onSnow(from, left), onSnow(from, right), onSnow(to, right), onSnow(to, left), color)
     }
     if (to <= 0)
       for (const side of [-1, 1])
-        geometry.line(onSnow(from, side * halfWidth), onSnow(to, side * halfWidth), 0.048, dye, 0.45)
+        geometry.line(onSnow(from, side * halfWidth), onSnow(to, side * halfWidth), 0.048, parkOrange, 0.45)
   }
   for (const side of [-1, 1]) {
     const post = side * (halfWidth + 0.2)
