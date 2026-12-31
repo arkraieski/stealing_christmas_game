@@ -1,6 +1,7 @@
 import { type Save, type Point, awaitingEscape, ops, Mission, pt, sin, cos, PI, run } from './valley'
 import type { World } from './world'
 import { treeGoal } from './treeHeist'
+import { parkChecklist, parkTargets } from './parkSession'
 
 export type Goal = Point & { label: string; id: string; auto?: boolean }
 
@@ -49,6 +50,8 @@ export function activeGoals(state: Save, { things, people }: World): Goal[] {
         : [target('gift3', 'Recover freight')]
     case Mission.GrumpyNeighbor:
       return group(targets('man', 3), 'Flatten snowman')
+    case Mission.ParkSession:
+      return parkTargets(job, state.z)
     case Mission.DownhillDash:
     case Mission.SlalomSpecial:
     case Mission.ChristmasEve:
@@ -56,7 +59,7 @@ export function activeGoals(state: Save, { things, people }: World): Goal[] {
         const z = -282 + step * (id === Mission.ChristmasEve ? 72 : 32),
           x =
             id === Mission.SlalomSpecial
-              ? run(1, z)
+              ? run(2, z)
               : id === Mission.DownhillDash
                 ? sin(step * 1.42) * 5
                 : 0
@@ -101,6 +104,7 @@ export function objectiveText(state: Save) {
   if (awaitingEscape(job)) return 'Lose the patrol to get paid'
   const mission = ops[job.id]
   if (job.id === Mission.HomeForTheHolidays) return treeGoal(state, job).instruction
+  if (job.id === Mission.ParkSession) return parkChecklist(job)
   if (job.id === Mission.NorthPoleLogistics && job.step < 3) return mission.objective
   return mission.objective + '  ' + job.step + ' / ' + mission.steps
 }

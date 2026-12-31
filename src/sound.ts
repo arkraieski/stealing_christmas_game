@@ -18,6 +18,7 @@ type EngineSound = { rev: number; load: number }
 type Motion = {
   speed: number
   air: number
+  grinding: boolean
   scrape: number
   fallen: number
   engine: EngineSound | null
@@ -121,6 +122,12 @@ export function snowAudio() {
   function mixSnow(state: Save, motion: Motion) {
     const { engine, scrape } = motion
     const { glide, edge } = snowMix
+    if (motion.grinding) {
+      const speed = clamp(motion.speed / snowMix.fullSpeed)
+      set('glide', 0, 1)
+      set('edge', 0.75 * Math.sqrt(speed), 1.55 + speed)
+      return
+    }
     const moving =
       (engine || state.mode === 'Skis' || state.mode === 'Sled') && !motion.air && motion.fallen <= 0
 

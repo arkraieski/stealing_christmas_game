@@ -3,6 +3,7 @@ import { pine, gift, star, person } from './models'
 import { frontage, square, livingRoom } from './town'
 import { cottage, townHouseDepth } from './treeHeist'
 import { gradient } from './ski'
+import { buildParkRail } from './parkModel'
 import {
   abs,
   clamp,
@@ -12,6 +13,9 @@ import {
   rng,
   hypot,
   ground,
+  snowfield,
+  parkPosition,
+  kicker,
   run,
   lake,
   district,
@@ -194,10 +198,10 @@ function buildTerrain(site: Site) {
         spacing = tileZ < 0 ? 2 : 4
       for (let x = tileX; x < tileX + tileSize; x += spacing)
         for (let z = tileZ; z < tileZ + tileSize; z += spacing) {
-          let nearLeft: VertexPosition = [x, ground(x, z), z],
-            nearRight: VertexPosition = [x + spacing, ground(x + spacing, z), z],
-            farRight: VertexPosition = [x + spacing, ground(x + spacing, z + spacing), z + spacing],
-            farLeft: VertexPosition = [x, ground(x, z + spacing), z + spacing]
+          let nearLeft: VertexPosition = [x, snowfield(x, z), z],
+            nearRight: VertexPosition = [x + spacing, snowfield(x + spacing, z), z],
+            farRight: VertexPosition = [x + spacing, snowfield(x + spacing, z + spacing), z + spacing],
+            farLeft: VertexPosition = [x, snowfield(x, z + spacing), z + spacing]
           let shade = clamp(
             0.97 +
               (nearRight[1] - nearLeft[1]) * 0.091 +
@@ -799,11 +803,15 @@ function buildChairlift(site: Site) {
 
 function buildTrails(site: Site) {
   const { random, geometry, halo, obstacle } = site
+  buildParkRail(geometry)
   for (let index = 0; index < 4; index++)
     for (let z = -280; z < -42; z += 23)
       for (let side of [-1, 1]) {
-        let x = run(index, z) + 8 * side,
-          y = ground(x, z)
+        const x = run(index, z) + 8 * side
+        // The forest and park markers overlap where the two trails split.
+        const { along, across } = parkPosition(x, z)
+        if (along < 0 && along > -2 * kicker.approach && abs(across) < kicker.halfWidth) continue
+        const y = ground(x, z)
         geometry.box(x, y + 1, z, 0.11, 2, 0.11, dark)
         geometry.box(
           x,

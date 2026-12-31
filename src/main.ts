@@ -23,7 +23,9 @@ import {
 } from './valley'
 import { renderer } from './render'
 import { build, underRoof } from './world'
-import { createGame, type Defeat, type Game, avg, cheerLabel, read, locked, theft } from './game'
+import {
+  createGame, type Defeat, type Game, avg, cheerLabel, read, locked, missionPay, raceTarget, raceTime, theft,
+} from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
 import { maxHeat } from './patrol'
@@ -269,23 +271,33 @@ function missions() {
   const wanted = state.heat > 0
   const instructions = wanted
     ? '<p class="missionLock">Lose the patrol to start, restart or replay a job. Resume play to escape.</p>'
-    : '<p>Lose the patrol to get paid for criminal jobs. Stay below three canes for a bonus bolt. Starting a job replaces your current one.</p>'
+    : '<p>Escape the patrol to collect pay for criminal jobs. Starting a job replaces your current one.</p>'
   const goal = state.christmasStolen
     ? 'Christmas stolen! You can keep playing and replay any unlocked job.'
     : 'Bring all six districts to 0% cheer to win. Replay jobs to lower cheer across the valley.'
   return (
     `<h2>Operations</h2><p class="campaignGoal">${goal}</p>
-    ${instructions}` +
+    ${instructions}
+    <p>Stay below three canes to earn 1 bolt above base pay. Each banked gift adds 1 bolt.</p>` +
     ops
       .map((mission, missionId) => {
-        const current = state.job?.id === missionId,
-          done = state.history.includes(missionId)
-        const action = current ? 'Restart' : done ? 'Replay' : 'Start'
+        const current = state.job?.id === missionId
+        const { replay, base, replayPay } = missionPay(state, missionId)
+        const action = current ? 'Restart' : replay ? 'Replay' : 'Start'
+        const payout = replay
+          ? 'Replay +' + boltBalance(base)
+          : '+' + boltBalance(base) + ' · ' + replayPay + ' on replay'
         const unavailable = locked(state, missionId)
         const control = unavailable && !wanted
           ? '<small>Finish 5 unique jobs</small>'
           : button('job-' + missionId, action, 'bright', unavailable)
-        return `<article class="${current ? 'current' : ''}"><div><h3>${done ? '✓ ' : ''}${mission.name} <small>+${mission.reward} bolts${mission.timeLimit ? ' · ' + mission.timeLimit + 's' : ''}</small></h3><p>${mission.description}</p>${state.best[missionId] ? 'Best time ' + state.best[missionId].toFixed(1) + 's' : ''}</div>${control}</article>`
+        const target = raceTarget(state, missionId)
+        const limit = mission.timeLimit && target === undefined ? ' · ' + mission.timeLimit + 's' : ''
+        const best = state.best[missionId]
+        const record = target !== undefined
+          ? 'Time to beat · ' + raceTime(target)
+          : best ? 'Best time ' + best.toFixed(1) + 's' : ''
+        return `<article class="${current ? 'current' : ''}"><div><h3>${replay ? '✓ ' : ''}${mission.name} <small>${payout}${limit}</small></h3><p>${mission.description}</p>${record}</div>${control}</article>`
       })
       .join('')
   )

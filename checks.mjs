@@ -13,6 +13,8 @@ const timing = { actionMs: 13000, loadMs: 2200, settleMs: 530, screenshotMs: 100
 page.setDefaultTimeout(timing.actionMs)
 
 const views = [
+  { name: 'park-kicker', x: -23, z: -282, yaw: -0.68, pitch: 0.4 },
+  { name: 'park-rail', x: -43, z: -271, yaw: 0.78, pitch: 0.24 },
   { name: 'street-lights', x: 48.5, z: 182, yaw: Math.PI, pitch: -0.13 },
   { name: 'lodge-lights', x: 0, z: -304, yaw: Math.PI, pitch: -0.21 },
   { name: 'town', x: 0, z: 7, yaw: 0, pitch: -0.22 },

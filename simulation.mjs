@@ -14,12 +14,13 @@ try {
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
     const {
-      fresh, run, ops, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather,
+      fresh, run, ops, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather, parkPosition,
       guns, scopeMagnification, reserveMagazines,
     } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
-    const { createGame, read, giftRespawnSeconds, snowmobileReturnSeconds, theft } =
+    const { rail, railSurface } = await import('/src/parkRail.ts')
+    const { createGame, read, giftRespawnSeconds, snowmobileReturnSeconds, theft, missionPay } =
       await import('/src/game.ts')
     const render = renderer(document.createElement('canvas'))
     render.draw = () => {}
@@ -105,7 +106,47 @@ try {
     checkSnowmanImpacts()
     checkTreeHeist()
     checkSkiSpins()
+    checkParkRail()
+    checkParkSession()
+    checkRaceRecords()
+    checkReplayPayouts()
     return { failedMissions, completedDescent }
+
+    function checkReplayPayouts() {
+      for (const [id, expected] of [
+        [Mission.GrumpyNeighbor, 1],
+        [Mission.SilentNight, 2],
+        [Mission.Evergreen, 3],
+        [Mission.IceBreaker, 2],
+        [Mission.ParkSession, 2],
+        [Mission.ChristmasEve, 8],
+        [Mission.HomeForTheHolidays, 6],
+        [Mission.DownhillDash, 4],
+        [Mission.SlalomSpecial, 3],
+      ]) {
+        const save = fresh()
+        const offer = missionPay(save, id)
+        if (offer.base !== ops[id].reward || offer.replayPay !== expected)
+          throw Error('Incorrect first payout or preview for ' + ops[id].name)
+        save.history.push(id, id)
+        if (missionPay(save, id).base !== expected)
+          throw Error('Incorrect repeat payout for ' + ops[id].name)
+      }
+      stageQuietTown()
+      Object.assign(player, pt('stash'))
+      const mission = Mission.YuletideRedistribution
+      for (const expectedBase of [4, 2, 2]) {
+        game.start(mission)
+        player.job.step = ops[mission].steps - 1
+        player.bag = 3
+        const credits = player.credits
+        press('KeyG')
+        const expected = credits + expectedBase + 1 + 3
+        if (player.job || player.credits !== expected || read().credits !== expected)
+          throw Error('Replay adjusted the clean bonus or gift payout')
+      }
+      console.log('Passed first and replay pay, rounding, banked gifts and clean bonuses')
+    }
 
     function checkGarageBanking() {
       for (const index of [0, 1]) {
@@ -484,14 +525,161 @@ try {
       console.log('Horizon stable through full turns after banking')
     }
 
+    function checkParkRail() {
+      stageQuietTown()
+      function ride(hz, twinTips, exit = '', weather = Weather.Clear) {
+        Object.assign(player, fresh(), { weather, twinTips, up: twinTips ? [Upgrade.TwinTips] : [] })
+        game.start(Mission.ParkSession)
+        game.input('KeyW')
+        let launched = false
+        let contactTime = 0
+        let released = false
+        let entrySpeed = 0
+        let lastContact = 0
+        for (let frame = 0; frame < 11 * hz; frame++) {
+          const approach = parkPosition(player.x, player.z)
+          if (exit === 'miss' && approach.along >= -10 && approach.along < -8) game.input('KeyD')
+          if (exit === 'miss' && approach.along >= -8) game.keys.delete('KeyD')
+          game.frame(1 / hz)
+          const status = game.status
+          const { along, across } = parkPosition(player.x, player.z)
+          if (status.air && player.job.step) throw Error('Awarded a trick before landing')
+          if (status.grinding) {
+            if (!launched || released || exit === 'miss') throw Error('Invalid rail attachment')
+            const height = ground(player.x, player.z) + status.air
+            if (Math.abs(height - railSurface(along).y) > 0.001) throw Error('Rail height drift')
+            if (!contactTime) entrySpeed = status.speed
+            lastContact = along
+            contactTime += 1 / hz
+            if (exit && contactTime >= 0.2) game.input(exit)
+          } else if (contactTime) released = true
+          else if (status.air) launched = true
+          if (!launched || status.air) continue
+          if (status.fallen || player.hp !== 100 || status.speed < 8) throw Error('Unstable rail exit')
+          if (exit === 'miss') {
+            if (player.job.step) throw Error('Missed rail counted as a trick')
+            return
+          }
+          if (!released) throw Error('Could not grind from Park Session')
+          if (!exit) {
+            if (contactTime < 0.8 || lastContact < rail.end - 1 || status.speed <= entrySpeed ||
+              Math.abs(across) > 0.1 || player.job.done.join() !== 'rail')
+              throw Error('Incomplete or uncredited grind')
+            press('KeyT')
+            if (player.job.step !== 1 || read().job.step !== 1 || player.z !== fresh().z)
+              throw Error('New lap lost park progress')
+          } else {
+            if (lastContact >= rail.end - 3) throw Error('Rail exit input ignored')
+            if (exit === 'Space' && player.job.done.includes('rail')) throw Error('Brief tap counted as slide')
+            if (exit === 'KeyA' && across > -1) throw Error('Did not slide off left')
+            if (exit === 'KeyD' && across < 1) throw Error('Did not slide off right')
+          }
+          return
+        }
+        throw Error('Missing park jump or landing')
+      }
+      for (const hz of frameRates) {
+        ride(hz, false)
+        ride(hz, true)
+      }
+      for (const exit of ['KeyA', 'KeyD', 'Space', 'miss']) ride(120, true, exit)
+      ride(120, false, 'Space', Weather.Blizzard)
+      console.log('Passed rail contact, both ski pairs, side exits, pop-off and missed landing')
+    }
+
+    function steerToward(target) {
+      const bearing = Math.atan2(target.x - player.x, target.z - player.z)
+      const correction = bearing - game.status.heading
+      if (Math.abs(correction) > 0.09) game.input(correction > 0 ? 'KeyD' : 'KeyA')
+    }
+
+    function checkRaceRecords() {
+      for (const id of [Mission.DownhillDash, Mission.SlalomSpecial]) {
+        stageQuietTown()
+        const course = ops[id]
+        function descend(delay) {
+          const record = player.best[id]
+          game.start(id)
+          if (player.job.time !== (record ?? course.timeLimit) || player.job.timeToBeat !== record)
+            throw Error('Wrong race deadline for ' + course.name)
+          if (delay) tick(delay)
+          game.input('KeyW')
+          for (let frame = 0; frame < course.timeLimit / secondsPerTick && player.job; frame++) {
+            if (id === Mission.SlalomSpecial) {
+              const [gate] = game.goals()
+              if (gate.x !== run(2, gate.z)) throw Error('Slalom left the black run')
+              game.keys.delete('KeyA')
+              game.keys.delete('KeyD')
+              if (player.job.step) steerToward(gate)
+            }
+            tick()
+            if (game.status.fallen) throw Error('Obstructed gate on ' + course.name)
+          }
+          if (player.job || read().best[id] !== player.best[id]) throw Error('Unsaved race result')
+        }
+        descend(12)
+        const first = player.best[id]
+        const credits = player.credits
+        if (!(first > 0 && first < course.timeLimit) || !lastNotice.includes('New best'))
+          throw Error('Missing first finish time')
+        descend(12)
+        if (player.best[id] !== first || player.credits !== credits || player.history.length !== 1)
+          throw Error('Exact tie earned a replay payout')
+        descend(0)
+        const faster = player.best[id]
+        if (!(faster < first) || player.history.length !== 2 || player.credits !== credits + course.reward + 1)
+          throw Error('Faster run failed to set a new record')
+        descend(12)
+        if (player.best[id] !== faster || player.history.length !== 2)
+          throw Error('Slower run replaced the record')
+      }
+      stageQuietTown()
+      player.best[Mission.ChristmasEve] = 90
+      player.history = [0, 1, 2, 3, 4]
+      game.start(Mission.ChristmasEve)
+      if (player.job.time !== ops[Mission.ChristmasEve].timeLimit)
+        throw Error('Mixed mission incorrectly used a race deadline')
+      console.log('Passed both eight-gate races, saved records, ties, faster and slower replays')
+    }
+
+    function checkParkSession() {
+      stageQuietTown()
+      Object.assign(player, fresh(), { weather: Weather.Clear })
+      game.start(Mission.ParkSession)
+      const credits = player.credits
+      if (player.job.time) throw Error('Park session has a clock')
+      game.input('KeyW')
+      // Ride the entire rail, carve back to the jump line and spin left off a lip.
+      for (let frame = 0; frame < 60 * 25 && player.job; frame++) {
+        const [target] = game.goals()
+        if (target?.id === 'gate') throw Error('Race gate in the park')
+        if (player.job.step && target && !game.status.air) {
+          game.keys.delete('KeyA')
+          game.keys.delete('KeyD')
+          const toLip = target.z - player.z
+          if (toLip < 2.2 && !player.job.done.includes('spin')) game.input('KeyA')
+          else if (toLip > 4) steerToward(target)
+        }
+        game.frame(1 / 60)
+      }
+      const session = Mission.ParkSession
+      if (!player.history.includes(session) || player.credits !== credits + ops[session].reward + 1 ||
+          game.status.air || player.best[session] !== undefined)
+        throw Error('Failed untimed session or clean landing bonus')
+      console.log('Passed full freestyle session on all-mountain skis')
+    }
+
     function checkSkiSpins() {
       stageQuietTown()
       function jump(twinTips, carve, releaseAfter = Infinity) {
-        game.start(Mission.DownhillDash)
+        game.start(Mission.ParkSession)
+        press('KeyQ')
         Object.assign(player, {
-          x: run(1, -225), z: -263, hp: 100, twinTips,
+          // Approach the original jump below the rail, clear of its downhill span.
+          x: run(1, -225), z: -252, yaw: 0, hp: 100, twinTips,
           up: twinTips ? [Upgrade.TwinTips] : [],
         })
+        press('KeyQ')
         const step = () => game.frame(1 / 120)
         game.input('KeyW')
         for (let frame = 0; frame < 750 && !game.status.air; frame++) {
@@ -518,6 +706,8 @@ try {
       const early = jump(true, 'KeyD', 4)
       if (game.status.fallen || game.status.ridingSwitch) throw Error('Failed to check spin on release')
       const held = jump(true, 'KeyD')
+      if (!player.job.done.includes('spin') || !player.job.done.includes('jump'))
+        throw Error('Landed switch spin did not count')
       if (held.degrees < 150 || held.degrees > 210 || standard.degrees < 30 ||
           held.degrees <= standard.degrees || early.degrees >= held.degrees / 2)
         throw Error('Ski rotation did not respond to equipment or release')
@@ -531,6 +721,7 @@ try {
       if (left.degrees > -150 || !game.status.ridingSwitch) throw Error('Failed left spin')
       jump(true, 'KeyD', 26)
       if (!game.status.fallen || game.status.ridingSwitch) throw Error('Sideways landing escaped wipeout')
+      if (player.job.step || player.job.pristine) throw Error('Wipeout earned a trick or kept the bonus')
       console.log('Passed park spins, release control, flight path, switch landing and edge catch')
     }
 

@@ -57,6 +57,27 @@ export const run = (runIndex: number, z: number) => {
   )
 }
 export const jumps = [-225, -151, -92]
+// The upper park follows a diagonal through the blue run. Distances along
+// the rail are horizontal metres measured downhill from the kicker lip.
+export const kicker = {
+  x: -29.4, z: -274, yaw: -0.68, approach: 5, drop: 1,
+  height: 1.2, halfWidth: 2.1, shoulder: 0.65,
+}
+export const railAxis = { x: sin(kicker.yaw), z: cos(kicker.yaw) }
+export function parkPoint(along: number, across = 0) {
+  return {
+    x: kicker.x + along * railAxis.x + across * railAxis.z,
+    z: kicker.z + along * railAxis.z - across * railAxis.x,
+  }
+}
+export function parkPosition(x: number, z: number) {
+  const dx = x - kicker.x
+  const dz = z - kicker.z
+  return {
+    along: dx * railAxis.x + dz * railAxis.z,
+    across: dx * railAxis.z - dz * railAxis.x,
+  }
+}
 function rimHeight(x: number, z: number) {
   const { halfWidth, south, north, exponent, scale } = valleyRim
   const distance = hypot(max(0, abs(x) - halfWidth), max(0, z - south), max(0, north - z))
@@ -77,7 +98,7 @@ function rampHeight(x: number, z: number, lip: number) {
   return rise * fall * ramp.height * edge
 }
 
-export function ground(x: number, z: number) {
+export function snowfield(x: number, z: number) {
   const slopeProgress = slopeFraction(z),
     summitBlend = clamp((mountain.summitZ - z) / mountain.transition)
   let height =
@@ -94,6 +115,15 @@ export function ground(x: number, z: number) {
   height += max(0, 1 - hypot((x + 191) / 43, (z - 61) / 40)) ** 1.4 * 23
   for (const lip of jumps) height += rampHeight(x, z, lip)
   return height
+}
+export function ground(x: number, z: number) {
+  const base = snowfield(x, z)
+  if (abs(z - kicker.z) > kicker.approach + kicker.halfWidth) return base
+  const { along, across } = parkPosition(x, z)
+  const rise = clamp(1 + along / kicker.approach)
+  const fall = clamp(1 - along / kicker.drop)
+  const edge = clamp((kicker.halfWidth + kicker.shoulder - abs(across)) / kicker.shoulder)
+  return base + kicker.height * rise * fall * edge
 }
 export const rows = [road.startZ, 4, 81, 121, 164],
   cols = [-172, -117, -67, -25, 26, 72, 118, 174]
@@ -247,7 +277,11 @@ export const Mission = {
   LostAndFound: 13,
   IceBreaker: 14,
   HomeForTheHolidays: 15,
+  ParkSession: 16,
 } as const
+
+export const parkChallenge = { jumps: 2, spinDegrees: 35, railSeconds: 0.35 }
+export const collectibleReward = 2
 
 type Operation = {
   name: string
@@ -349,7 +383,7 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Stocking Stuffer',
-    description: 'Track down five golden stockings around the valley.',
+    description: `Track down five golden stockings. Each pickup pays ${collectibleReward} extra bolts.`,
     reward: 6,
     objective: 'Find gold stockings',
     steps: 5,
@@ -367,15 +401,15 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Slalom Special',
-    description: 'Beat the park clock on skis. Clear every blue gate.',
+    description: 'Race the clock through eight gates on the steep black run.',
     reward: 3,
-    objective: 'Ski through park gates',
+    objective: 'Ski through black run gates',
     steps: 8,
     timeLimit: 55,
   },
   {
     name: 'Lost and Found',
-    description: 'Find the missing mittens and return them to the market. Restores cheer.',
+    description: `Pick up the mittens for ${collectibleReward} extra bolts. Return them to the market to restore cheer.`,
     reward: 2,
     objective: 'Find the mittens',
     steps: 2,
@@ -397,12 +431,21 @@ export const ops: readonly Operation[] = [
     steps: 4,
     requiresEscape: true,
   },
+  {
+    name: 'Park Session',
+    description: `Slide the rail, pull off a spin and land ${parkChallenge.jumps} jumps in the blue park. Take as many laps as you like. Stay on your feet for a bonus bolt.`,
+    reward: 4,
+    objective: 'Land tricks in the blue park',
+    steps: parkChallenge.jumps + 2,
+  },
 ]
 export type Job = {
   id: number
   step: number
   done: string[]
   time: number
+  // Only replays use a personal best in place of the course's original limit.
+  timeToBeat?: number
   pristine: boolean
   finish?: Point
   vaultPayout?: number

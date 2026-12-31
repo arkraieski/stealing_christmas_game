@@ -24,7 +24,13 @@ Bring all six districts to **0% cheer** to steal Christmas. The first win is sav
 
 Select **Play Game**, then press **Tab** and choose **Downhill Dash**. Hold W to push off and aim down the green run. Carve with A and D. Brake with S after the last gate. In town, switch to boots with Q, find a wrapped parcel and press E. Press T once you have no wanted level to face the lodge. Walk inside and take your haul to the gift vault on the right. Bank gifts with G for one bolt each. Press **Tab → Workshop** or click the bolt balance in the menu to buy permanent upgrades. Racing edges cost 2 bolts, and the Bottomless sack costs 3 and doubles your carrying capacity on foot.
 
-The lift west of the main run goes both ways. The blue park has jumps, the black eastern run starts steep and the purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
+The lift west of the main run goes both ways. Downhill Dash follows the green run. Slalom Special follows the steep black run to the east. The purple forest chute has an unlockable barrier. Look for the cave west of the slopes. The map uses north at the top and the minimap rotates with your heading.
+
+**Ski races.** Clear all eight gates in 65 seconds on Downhill Dash or 55 seconds on Slalom Special for your first win. Each course saves its own personal best. On replays, Operations and the race HUD show the time to beat. Finish faster to earn the payout and set a new target. Ties and slower runs leave your record intact.
+
+**Park Session.** The blue park has no clock. Slide the rail for at least 0.35 seconds, spin at least 35° in the air and land two jumps off the snow ramps below the rail. One landing can count for both a spin and a jump. Tricks count when your skis touch down safely on snow. Press T on skis when clear of the patrol to take another lap with your progress intact. Finish for 4 bolts, plus 1 if you avoid wipeouts and stay below three canes.
+
+**Park rail.** Start Park Session and hold W, or follow the blue run to the red flags in free roam. The snow kicker launches you onto the steel rail automatically at speed. Either pair of skis works. Land centered to grind, hold A or D to slide off the side, or press Space to jump off. S slows you down. Carve right after landing to get back onto the jump line.
 
 **Park jumps.** Start a carve with A or D just before the lip and keep holding through takeoff to spin. Release to slow the rotation or press the other direction to check it faster. The same technique works with a Space jump at speed. Aim to land with your skis lined up with your direction of travel. Landing sideways can cause a wipeout.
 
@@ -49,7 +55,7 @@ The lift west of the main run goes both ways. The blue park has jumps, the black
 | Send Jax to the lair or call him back | J |
 | Fire, aim, reload | Left mouse, right mouse, R |
 | Operations, map, inventory | Tab, M, I |
-| Return to lodge when clear of the patrol | T |
+| Return to lodge when clear of the patrol, or take another lap on skis in Park Session | T |
 | Pause and checkpoints | P or Escape |
 
 Find the red snowmobile beside the summit garage. Ease off W to coast or hold Space to stop. Press E while moving to jump off. The snowmobile keeps coasting, even through a jump. It can crash, and hitting someone still raises your wanted level. To park, brake to a stop before you exit. Cargo adds weight, powder slows the track, and the skis lose grip on ice. Carry speed over a crest to lift off. The engine sound follows throttle and RPM, including when the track spins in midair.
@@ -103,6 +109,17 @@ Patrols with sight of you appear red on the minimap. Break sight and stay hidden
 
 ## Operations
 
+Operations shows the first win and replay amounts before you start a new job. After a win, it shows the base pay for your next replay. Fractional payouts round up to a whole bolt.
+
+| Job | First win | Replay |
+| --- | --- | --- |
+| Standard jobs and Park Session | Full pay | 50% |
+| Home for the Holidays | 8 bolts | 6 bolts |
+| Christmas Eve | 10 bolts | 8 bolts |
+| Downhill Dash and Slalom Special | Full pay | Full pay for a new personal best |
+
+Only base pay changes. Each banked present still pays 1 bolt. Stockings and mittens still pay 2 bolts per pickup. The clean bonus adds 1 bolt on top of base pay. Repeating a job again keeps the same replay rate and cheer effects.
+
 - Lose the patrol before starting, restarting or replaying a job. You can continue your current job while wanted. For criminal jobs, finish the objectives and lose the patrol to get paid. The job clock stops during the escape. Getting busted or killed forfeits the payout.
 - In Express Delivery, couriers run when they see you. Get within 1.8 metres with a clear path to grab a parcel. Each robbery alerts the patrol.
 - Complete five different jobs to open Christmas Eve. Repeat a job to improve your time. Stay below three candy canes for an extra bolt.
@@ -130,6 +147,7 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 
 - `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure. The numeric IDs in `Mission`, `Upgrade` and `Weapon` are stored in saves. Keep the catalog entries in that order.
 - `src/objectives.ts` resolves the current objective and waypoint targets for each mission.
+- `src/parkSession.ts` tracks freestyle tricks from takeoff to landing and builds the park checklist.
 - `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Each NPC has a stable `phase` for mission IDs and animation, plus a `groupIndex` for population changes.
 - `src/agents.ts` handles NPC visibility, movement and animation. `src/collision.ts` indexes static obstacles for movement and projectile checks.
 - `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/shadows.ts` projects nearby scenery and moving objects onto a filtered shadow map. Its resolution follows the graphics quality setting. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.

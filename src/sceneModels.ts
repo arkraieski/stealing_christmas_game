@@ -1,11 +1,13 @@
 import {
   chairlift,
+  kicker,
   liftLength,
   type Save,
   Mission,
   Weapon,
   Upgrade,
   ground,
+  run,
   sin,
   cos,
   PI,
@@ -33,6 +35,7 @@ type Pose = {
   recoil: number
   motor: Snowmobile
   sliding: boolean
+  railGrade?: number
 }
 const ringShape = { segments: 16, radius: 5, centerHeight: 3, thickness: 0.135 }
 const cheerPerLayer = 25
@@ -72,6 +75,12 @@ function raceRing(color: number) {
   for (let index = 0; index < segments; index++)
     geometry.line(point(index), point(index + 1), thickness, color, 1)
   return geometry.mesh()
+}
+
+function slalomGateHeading(z: number) {
+  const uphill = z - ringShape.radius
+  const downhill = z + ringShape.radius
+  return Math.atan2(run(2, downhill) - run(2, uphill), downhill - uphill)
 }
 
 export function createSceneModels(
@@ -133,7 +142,7 @@ export function createSceneModels(
     world.vaultDoor.setEnabled(!hasUpgrade(Upgrade.VaultAnnex))
   }
 
-  function updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding }: Pose) {
+  function updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding, railGrade }: Pose) {
     const ride = state.cars[state.ride]
     const carrying = state.bag > 0 || state.job?.id === Mission.DownhillDash
     const goldCuffs = hasUpgrade(Upgrade.GoldCuffs)
@@ -160,7 +169,8 @@ export function createSceneModels(
       gear.isVisible = !scoped
       // The skis point along the run even while the player looks over a shoulder.
       gear.rotation.y = wrap(heading - state.yaw)
-      gear.rotation.x = clamp(0.22 - state.pitch, -1.2, 1.4)
+      const pitch = railGrade === undefined ? 0.22 : -Math.atan(railGrade * cos(heading - kicker.yaw))
+      gear.rotation.x = clamp(pitch - state.pitch, -1.2, 1.4)
       gear.rotation.z = -roll
       gear.scaling.set(scale, scale, 1)
     }
@@ -241,15 +251,14 @@ export function createSceneModels(
       const z = baseZ - (uphill ? distance : liftLength * 2 - distance)
       mesh.position.set(centerX + (uphill ? laneOffset : -laneOffset), ground(centerX, z) + height, z)
     })
+    const slalom = state.job?.id === Mission.SlalomSpecial
     gates.forEach((mesh, index) => {
       mesh.setEnabled(
-        !!goal &&
-          ['gate', 'ice'].includes(goal.id) &&
-          index === +(state.job?.id === Mission.SlalomSpecial),
+        !!goal && ['gate', 'ice'].includes(goal.id) && index === +slalom,
       )
-      if (goal) {
+      if (goal && mesh.isEnabled()) {
         mesh.position.set(goal.x, ground(goal.x, goal.z), goal.z)
-        mesh.rotation.y = goal.id === 'ice' ? toward(state, goal) : 0
+        mesh.rotation.y = slalom ? slalomGateHeading(goal.z) : goal.id === 'ice' ? toward(state, goal) : 0
       }
     })
     refresh()

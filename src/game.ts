@@ -1,7 +1,9 @@
 import {
   type Save,
+  parkPosition,
   type Job,
   awaitingEscape,
+  collectibleReward,
   snowmobileHomes,
   districts,
   chairlift,
@@ -41,6 +43,8 @@ import { createCollisionMap } from './collision'
 import { type World, type Thing, type Agent, underRoof } from './world'
 import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
 import { glide, tangentSpeed, crossesLip, SkiSpin } from './ski'
+import { inPark, ParkTrick } from './parkSession'
+import { alongRail, hitsRail, landsOnRail, leavesKicker, rail, railSurface, RailSlide } from './parkRail'
 import { Patrol, maxHeat, manhuntTier, clearSight } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
@@ -59,6 +63,9 @@ const tickSeconds = 1 / physicsHz
 const maxFrameSeconds = 0.1
 const tickTolerance = 1e-10
 const arrival = { gate: 6, vehicle: 5, waypoint: 4, parcels: 3 }
+const summitStart = { x: 0, z: -305.5 }
+const parkHeading = -0.78
+const slalomHeading = 0.72
 const missionRideIndex = 3
 export const theft = { windowSeconds: 45, alarmCount: 3, courierReach: 1.8, parcelHeight: 1 }
 const alarmTier = { depot: 2, freight: 2, blackout: 3, star: 4 }
@@ -117,7 +124,7 @@ const landingRules = {
   maxShake: 0.14,
   volumeSpeed: 8,
 }
-const takeoff = { minSpeed: 6, boost: 1.4, minVertical: -6, maxVertical: 7 }
+const takeoff = { minSpeed: 6, boost: 1.4, railPop: 4, minVertical: -6, maxVertical: 7 }
 const footsteps = { minSpeed: 0.3, sprintStride: 1.68, walkStride: 1.26, quiet: 0.32, normal: 0.81 }
 const view = {
   standing: 1.72,
@@ -207,6 +214,17 @@ export function cheerLabel(state: Save) {
 export const locked = (state: Save, id: number) =>
   state.heat > 0 || (id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount)
 export const race = (id: number) => id === Mission.DownhillDash || id === Mission.SlalomSpecial
+const replayRates = { standard: 0.5, majorHeist: 0.75, race: 1 }
+export function missionPay(state: Save, id: number) {
+  const replay = state.history.includes(id)
+  const majorHeist = id === Mission.ChristmasEve || id === Mission.HomeForTheHolidays
+  const rate = race(id) ? replayRates.race : majorHeist ? replayRates.majorHeist : replayRates.standard
+  const firstPay = ops[id].reward
+  const replayPay = Math.ceil(firstPay * rate)
+  return { replay, base: replay ? replayPay : firstPay, replayPay }
+}
+export const raceTarget = (state: Save, id: number) => race(id) ? state.best[id] : undefined
+export const raceTime = (seconds: number) => seconds.toFixed(3) + 's'
 export const saveKey = 'frostfall-v1'
 export function read(slot = 'auto'): Save | null {
   try {
@@ -266,6 +284,9 @@ export function createGame(
   const weapons = new Weapons(state)
   const spin = new SkiSpin()
   let ridingSwitch = false
+  let grind: RailSlide | undefined
+  let parkTrick: ParkTrick | undefined
+  let releasedRail = false
   const patrols = new Patrol(state, people, walls, blocked, (point) => underRoof(world, point))
   // A dismount transfers the whole suspension and drivetrain to the world model.
   const coasting = new WeakMap<Ride, Snowmobile>()
@@ -340,6 +361,9 @@ export function createGame(
     zoomMix = 0
   }
   function still() {
+    grind = undefined
+    parkTrick = undefined
+    releasedRail = false
     spin.reset()
     ridingSwitch = false
     motor = new Snowmobile()
@@ -396,6 +420,11 @@ export function createGame(
     }
     if (state.heat) {
       toast('Lose the patrol before returning to the lodge')
+      return
+    }
+    if (state.job?.id === Mission.ParkSession && state.mode === 'Skis') {
+      startDescent(Mission.ParkSession)
+      toast('New lap · ' + objective())
       return
     }
     if (
@@ -477,27 +506,29 @@ export function createGame(
     toast(reason + ' · Retry in Operations')
     save()
   }
+  function startDescent(id: number) {
+    spawn(summitStart)
+    state.mode = 'Skis'
+    weapons.reset(holstered)
+    if (id === Mission.ParkSession) state.yaw = parkHeading
+    if (id === Mission.SlalomSpecial) state.yaw = slalomHeading
+    heading = state.heading = state.yaw
+  }
   function start(id: number) {
     if (locked(state, id)) return false
     if (state.job?.id === Mission.Whiteout) state.weather = Weather.LightSnow
     if (state.mode === 'Lift') spawn(homePos())
     const mission = ops[id]
+    const timeToBeat = raceTarget(state, id)
     state.job = {
       id,
       step: 0,
-      time: mission.timeLimit || 0,
+      time: timeToBeat ?? mission.timeLimit ?? 0,
+      timeToBeat,
       done: [],
       pristine: true,
     }
-    if (race(id) || id === Mission.ChristmasEve) {
-      spawn(homePos())
-      state.mode = 'Skis'
-      weapons.reset(holstered)
-
-      state.z = -305.5
-      if (id === Mission.SlalomSpecial) state.yaw = -0.58
-      heading = state.heading = state.yaw
-    }
+    if (race(id) || id === Mission.ChristmasEve || id === Mission.ParkSession) startDescent(id)
     if (id === Mission.Whiteout) state.weather = Weather.Blizzard
     if (id === Mission.Snowball) {
       if (car()) leave()
@@ -532,15 +563,11 @@ export function createGame(
         agent.hp = 2
       }
     if (id === Mission.Snowball && state.z < -100) spawn({ x: 5, z: -20 })
-    toast(
-      mission.name +
-        ' · ' +
-        (id === Mission.DownhillDash
-          ? 'Race parcel loaded'
-          : id === Mission.Snowball
-            ? 'Press 1 to draw the snowball launcher'
-            : objective()),
-    )
+    let instruction = objective()
+    if (timeToBeat !== undefined) instruction = 'Beat ' + raceTime(timeToBeat)
+    else if (id === Mission.DownhillDash) instruction = 'Race parcel loaded'
+    else if (id === Mission.Snowball) instruction = 'Press 1 to draw the snowball launcher'
+    toast(mission.name + ' · ' + instruction)
     save()
     return true
   }
@@ -557,12 +584,18 @@ export function createGame(
         return
       }
     }
-    job.done.push(id)
-    job.step++
     reach = 0.34
+    advanceJob(job, [id])
+  }
+  function advanceJob(job: Job, completed: string[]) {
+    job.done.push(...completed)
+    job.step += completed.length
     const mission = ops[job.id]
     if (job.step < mission.steps) {
-      if (job.id === Mission.HomeForTheHolidays) toast(objective())
+      if (job.id === Mission.ParkSession) {
+        toast(objective())
+        save()
+      } else if (job.id === Mission.HomeForTheHolidays) toast(objective())
       else toast((goals()[0]?.label || 'Next target') + ' · ' + job.step + ' / ' + mission.steps)
     } else if (mission.requiresEscape && state.heat) {
       job.finish = { x: state.x, z: state.z }
@@ -572,12 +605,21 @@ export function createGame(
   }
   function completeJob(job: Job) {
     const mission = ops[job.id]
-    const earned = mission.reward + Number(job.pristine) + (job.vaultPayout ?? 0)
+    const { base } = missionPay(state, job.id)
+    const earned = base + Number(job.pristine) + (job.vaultPayout ?? 0)
     state.credits += earned
     state.history.push(job.id)
+    let result = mission.name + ' complete!'
     if (mission.timeLimit) {
-      const completionTime = mission.timeLimit - job.time
-      state.best[job.id] = min(completionTime, state.best[job.id] ?? Infinity)
+      const elapsed = (job.timeToBeat ?? mission.timeLimit) - job.time
+      const previousBest = state.best[job.id] ?? Infinity
+      // Keep records on the physics clock so repeated replays can't accumulate rounding errors.
+      const finishTime = race(job.id) ? round(elapsed * physicsHz) / physicsHz : elapsed
+      state.best[job.id] = min(finishTime, previousBest)
+      if (race(job.id)) {
+        const label = finishTime < previousBest ? 'New best' : 'Finish'
+        result = `${mission.name} · ${label} ${raceTime(finishTime)}`
+      }
     }
     if (job.id === Mission.LostAndFound) completeLostAndFound()
     else {
@@ -589,7 +631,9 @@ export function createGame(
     }
     if (job.id === Mission.Whiteout) state.weather = Weather.LightSnow
     state.job = null
-    toast(mission.name + ' complete!  +' + earned + ' bolts' + (job.pristine ? ' · Clean getaway' : ''))
+    const bonus = job.id === Mission.ParkSession ? ' · Clean session' : ' · Clean getaway'
+    const payout = earned === 1 ? '+1 bolt' : '+' + earned + ' bolts'
+    toast(result + '  ' + payout + (job.pristine ? bonus : ''))
     save()
   }
   function completeLostAndFound() {
@@ -783,8 +827,8 @@ export function createGame(
         adjust(thing.x, thing.z, -cheerLoss.present)
         toast('Present collected · ' + state.bag + ' in sack')
       } else if (thing.kind === 'sock') {
-        state.credits += 2
-        toast(thing.name + ' · +2 bolts')
+        state.credits += collectibleReward
+        toast(thing.name + ' · +' + collectibleReward + ' bolts')
       } else if (thing.kind === 'man' && source === 'snowmobile') recordSnowmanImpact(thing)
       else {
         vandalism(thing.id)
@@ -1078,7 +1122,11 @@ export function createGame(
     if (key === 'Sled') mode('Sled')
     if (key === 'Recall') recall()
     if (key === 'Holster') equip(state.weapon < 0 ? state.lastWeapon : holstered)
-    if (key === 'Jump' && !car() && air === 0 && fallen <= 0) {
+    if (key === 'Jump' && grind) {
+      releaseRail()
+      vy += movement.skiJumpVelocity
+      takeOff('rail')
+    } else if (key === 'Jump' && !car() && air === 0 && fallen <= 0) {
       // Jump relative to the running surface, retaining downhill velocity.
       vy =
         tangentSpeed(state.x, state.z, vx, vz) +
@@ -1098,11 +1146,20 @@ export function createGame(
       toast('Lift arrival')
     }
   }
-  function takeOff() {
-    air = movement.airborneGap
+  function takeOff(source: 'snow' | 'ramp' | 'rail' = 'snow') {
+    if (source !== 'rail') {
+      air = movement.airborneGap
+      if (state.job?.id === Mission.ParkSession && state.mode === 'Skis' && inPark(state))
+        parkTrick = new ParkTrick(source === 'ramp')
+    }
     if (state.mode === 'Skis')
       spin.launch(turn, +pressed('Right') - +pressed('Left'), speed, state.twinTips)
     sound('jump')
+  }
+  function releaseRail() {
+    grind = undefined
+    // After leaving the rail, wait for snow contact before another grind.
+    releasedRail = true
   }
   function slideDownhill(forwardInput: number, strafeInput: number, dt: number) {
     const sledding = state.mode === 'Sled'
@@ -1193,6 +1250,8 @@ export function createGame(
       }
       return (
         blocked(x, z, radius, height) ||
+        // Let a checkpoint restored inside the footprint move clear of it.
+        (hitsRail(x, z, radius, height) && !hitsRail(position.x, position.z, radius, height)) ||
         (probe !== 0 && blocked(x + forwardX * probe, z + forwardZ * probe, radius, height)) ||
         state.cars.some(overlaps) ||
         patrols.sleds.some(overlaps) ||
@@ -1263,10 +1322,32 @@ export function createGame(
 
   function updateJump(fromZ: number, priorGround: number, nextGround: number, dt: number) {
     let impact = 0
+    if (grind) {
+      const { along } = parkPosition(state.x, state.z)
+      air = railSurface(along).y - nextGround
+      if (along >= rail.end) releaseRail()
+      return 0
+    }
     if (air > 0) {
+      const previousY = priorGround + air
       air += priorGround - nextGround + vy * dt - 0.5 * movement.jumpGravity * dt * dt
       vy -= movement.jumpGravity * dt
+      if (
+        !releasedRail &&
+        state.mode === 'Skis' &&
+        landsOnRail(state.x, state.z, nextGround + air, previousY, vx, vz, dt)
+      ) {
+        const deck = railSurface(parkPosition(state.x, state.z).along)
+        grind = new RailSlide(heading)
+        spin.reset()
+        turn = 0
+        air = deck.y - nextGround
+        vy = deck.grade * alongRail(vx, vz)
+        sound('impact')
+        return 0
+      }
       if (air <= 0) {
+        releasedRail = false
         const closing = tangentSpeed(state.x, state.z, vx, vz) - vy
         const sideways = abs(vx * cos(heading) - vz * sin(heading))
         const landing = state.mode === 'Skis' ? spin.land(heading, vx, vz, state.twinTips) : null
@@ -1283,6 +1364,10 @@ export function createGame(
         if (ski(state))
           burst(new Vector3(state.x + sin(heading), nextGround + 0.16, state.z + cos(heading)), 6)
       }
+    } else if (state.mode === 'Skis' && leavesKicker(state.x, state.z, vx, vz, dt)) {
+      // Match the first rail pitch and pop just enough to clear its nose.
+      vy = railSurface(rail.start).grade * alongRail(vx, vz) + takeoff.railPop
+      takeOff()
     } else if (ski(state) && vz > takeoff.minSpeed && crossesLip(state.x, fromZ, state.z)) {
       // Read the uphill face before the lip, not the steep drop on its back.
       vy = clamp(
@@ -1290,7 +1375,7 @@ export function createGame(
         takeoff.minVertical,
         takeoff.maxVertical,
       )
-      takeOff()
+      takeOff('ramp')
     }
 
     return impact
@@ -1393,6 +1478,16 @@ export function createGame(
     if (fallen > 0) {
       vx = vz = 0
       fallen = max(0, fallen - dt)
+    } else if (grind) {
+      if (parkTrick) parkTrick.railSeconds += dt
+      const slide = grind.step(state.x, state.z, heading, vx, vz, strafeInput, forwardInput < 0, dt)
+      vx = slide.vx
+      vz = slide.vz
+      vy = slide.vy
+      turn = slide.lean
+      heading = state.heading = heading + slide.steering
+      state.yaw += slide.steering
+      if (slide.slip) releaseRail()
     } else if (ski(state)) slideDownhill(forwardInput, strafeInput, dt)
     else walk(forwardInput, strafeInput, dt)
 
@@ -1402,6 +1497,7 @@ export function createGame(
     const wallImpact = moveHorizontally(state, velocity, movement.bodyRadius, priorGround + air, dt)
     vx = velocity.vx
     vz = velocity.vz
+    const spinAngle = spin.angle
     const landingImpact = updateJump(fromZ, priorGround, ground(state.x, state.z), dt)
     speed = hypot(vx, vz)
     updateFootsteps(dt)
@@ -1411,12 +1507,22 @@ export function createGame(
       sound('crash')
       if (ski(state)) {
         fallen = movement.wipeoutSeconds
+        parkTrick = undefined
+        if (state.job?.id === Mission.ParkSession) state.job.pristine = false
+        grind = undefined
         spin.reset()
         ridingSwitch = false
         vx = vz = speed = turn = scrape = 0
         toast('Wipeout!')
       }
       hurt(round(impact * movement.playerDamage))
+    } else if (parkTrick && !air) {
+      const job = state.job
+      if (job?.id === Mission.ParkSession) {
+        const earned = parkTrick.land(job, spinAngle)
+        if (earned.length) advanceJob(job, earned)
+      }
+      parkTrick = undefined
     }
   }
 
@@ -1818,7 +1924,11 @@ export function createGame(
   }
   function visuals(dt: number) {
     const bob = updateCamera(dt)
-    models.updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding: ski(state) })
+    models.updateViewModel({
+      bob, heading, roll, zoomMix, scoped, reach, recoil, motor,
+      sliding: ski(state),
+      railGrade: grind ? railSurface(parkPosition(state.x, state.z).along).grade : undefined,
+    })
     models.updateWorldModels(goals()[0], coasting, patrols.sleds)
   }
 
@@ -1856,7 +1966,13 @@ export function createGame(
       return
     }
     if (job.id === Mission.HomeForTheHolidays) return updateTreeHeist(job)
-    if (job.time && (job.time -= dt) <= 0) return fail('Out of time')
+    if (job.time) {
+      job.time -= dt
+      // Expire before checking the last gate. An exact tie can't beat the record.
+      if (job.timeToBeat !== undefined && job.time <= tickTolerance)
+        return fail('Time to beat was ' + raceTime(job.timeToBeat))
+      if (job.time <= 0) return fail('Out of time')
+    }
     for (const goal of goals()) {
       if (!goal.auto) continue
       const gate = goal.id === 'gate'
@@ -1988,7 +2104,7 @@ export function createGame(
         fallen,
         scrape,
         heading: car()?.yaw ?? heading,
-        spinDegrees: round(abs(spin.angle) * 180 / PI),
+        grinding: !!grind,
         ridingSwitch,
         get coastingEngine() {
           return coastingEngine()

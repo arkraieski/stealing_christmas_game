@@ -1,11 +1,12 @@
 import { map } from './atlas'
 export { map }
 import { tiers, maxHeat } from './patrol'
-import { cheerLabel, type Game } from './game'
+import { cheerLabel, type Game, raceTime } from './game'
 import { carryingTree } from './treeHeist'
 import {
   type Save,
   awaitingEscape,
+  Mission,
   ops,
   facilityRange,
   playerHealth,
@@ -169,10 +170,14 @@ export function makeHUD(game: Game) {
       : job && !escaping && operation?.showTargetAt !== undefined && job.step >= operation.showTargetAt
         ? game.goals()[0]?.label
         : game.objective()
-    set(
-      '#task',
-      `<b>${bind('Operations')} ${operation?.name ?? 'Operations'} ${job?.time && !escaping ? ' · ' + Math.ceil(job.time) + 's' : ''}</b><div>${objective}</div>`,
-    )
+    let timer = job?.time && !escaping ? ' · ' + Math.ceil(job.time) + 's' : ''
+    let detail = objective
+    if (job?.timeToBeat !== undefined && operation) {
+      const tenthsLeft = Math.ceil(job.time * 10) / 10
+      timer = ' · ' + tenthsLeft.toFixed(1) + 's left'
+      detail = `Gates ${job.step}/${operation.steps} · Beat ${raceTime(job.timeToBeat)}`
+    }
+    set('#task', `<b>${bind('Operations')} ${operation?.name ?? 'Operations'}${timer}</b><div>${detail}</div>`)
   }
 
   function updateWanted(status: Status) {
@@ -261,25 +266,30 @@ export function makeHUD(game: Game) {
     }
     if (status.engine)
       return `${bind('Forward')} Throttle　${bind('Left')}${bind('Right')} Steer　${bind('Back')} Reverse　${bind('Jump')} Brake　${bind('Interact')} Exit`
-    if (sliding)
-      return `${bind('Left')}${bind('Right')} Carve　${bind('Back')} Brake　${bind('Jump')} Jump　${bind(player.mode)} Boots　${bind('Pause')} Pause`
+    if (sliding) {
+      const lapHint = player.job?.id === Mission.ParkSession && player.mode === 'Skis' && !player.heat
+        ? bind('Recall') + ' New lap　' : ''
+      return `${bind('Left')}${bind('Right')} Carve　${bind('Back')} Brake　${bind('Jump')} Jump　${bind(player.mode)} Boots　${lapHint}${bind('Pause')} Pause`
+    }
     const lodgeHint = player.heat ? '' : bind('Recall') + ' Lodge　'
     return `${bind('Skis')} Skis　${bind('Sled')} Sled　${bind('Map')} Map　${bind('Inventory')} Gear　${bind('Jax')} Jax　${lodgeHint}${bind('Pause')} Pause`
   }
 
   function updateGear(status: Status) {
     const sliding = player.mode === 'Skis' || player.mode === 'Sled'
-    const surfaceLabel = status.air && sliding ? 'Airborne' : surface(player.x, player.z)
+    const surfaceLabel = status.grinding
+      ? 'Rail slide'
+      : status.air && sliding ? 'Airborne' : surface(player.x, player.z)
     const movement = displayUnits[player.settings.units].speed(status.speed) + ' · ' + surfaceLabel
 
     const title = gearTitle()
     const detail = gearDetail(status, movement)
-    const aerial = status.spinDegrees ? status.spinDegrees + '°' : status.ridingSwitch ? 'Switch' : ''
+    const stance = status.ridingSwitch ? 'Switch' : ''
     const extra = game.car()
       ? 'Hull ' + game.car().hp + '% · Cargo ' + game.car().load + '/' + game.cargoLimit()
       : sliding && player.weapon >= 0
-        ? (aerial || player.mode) + ' · ' + movement
-        : aerial
+        ? (stance || player.mode) + ' · ' + movement
+        : stance
     const tach = status.engine
       ? `<div class="tach"><span><i style="width:${round(100 * status.engine.rev)}%"></i></span>${status.air ? 'Airborne' : (tachometer.idle + round(status.engine.rev * tachometer.range)) * tachometer.stepRpm + ' rpm'}</div>`
       : ''
