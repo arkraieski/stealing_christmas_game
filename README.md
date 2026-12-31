@@ -113,7 +113,7 @@ Patrols with sight of you appear red on the minimap. Break sight and stay hidden
 
 ## Operations
 
-Operations shows the first win and replay amounts before you start a new job. After a win, it shows the base pay for your next replay. Fractional payouts round up to a whole bolt.
+Operations shows the base pay for your next run. After your first win, the amount updates to the replay rate. Fractional payouts round up to a whole bolt.
 
 | Job | First win | Replay |
 | --- | --- | --- |

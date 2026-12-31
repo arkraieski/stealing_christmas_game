@@ -267,11 +267,9 @@ function missions() {
     ops
       .map((mission, missionId) => {
         const current = state.job?.id === missionId
-        const { replay, base, replayPay } = missionPay(state, missionId)
+        const { replay, base } = missionPay(state, missionId)
         const action = current ? 'Restart' : replay ? 'Replay' : 'Start'
-        const payout = replay
-          ? 'Replay +' + boltBalance(base)
-          : '+' + boltBalance(base) + ' · ' + replayPay + ' on replay'
+        const payout = '+' + boltBalance(base)
         const unavailable = locked(state, missionId)
         const control = unavailable && !wanted
           ? '<small>Finish 5 unique jobs</small>'

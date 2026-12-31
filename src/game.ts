@@ -220,8 +220,7 @@ export function missionPay(state: Save, id: number) {
   const majorHeist = id === Mission.ChristmasEve || id === Mission.HomeForTheHolidays
   const rate = race(id) ? replayRates.race : majorHeist ? replayRates.majorHeist : replayRates.standard
   const firstPay = ops[id].reward
-  const replayPay = Math.ceil(firstPay * rate)
-  return { replay, base: replay ? replayPay : firstPay, replayPay }
+  return { replay, base: replay ? Math.ceil(firstPay * rate) : firstPay }
 }
 export const raceTarget = (state: Save, id: number) => race(id) ? state.best[id] : undefined
 export const raceTime = (seconds: number) => seconds.toFixed(3) + 's'

@@ -127,9 +127,13 @@ try {
       ]) {
         const save = fresh()
         const offer = missionPay(save, id)
-        if (offer.base !== ops[id].reward || offer.replayPay !== expected)
-          throw Error('Incorrect first payout or preview for ' + ops[id].name)
-        save.history.push(id, id)
+        if (offer.replay || offer.base !== ops[id].reward)
+          throw Error('Incorrect first payout for ' + ops[id].name)
+        save.history.push(id)
+        const replay = missionPay(save, id)
+        if (!replay.replay || replay.base !== expected)
+          throw Error('Incorrect replay payout for ' + ops[id].name)
+        save.history.push(id)
         if (missionPay(save, id).base !== expected)
           throw Error('Incorrect repeat payout for ' + ops[id].name)
       }
