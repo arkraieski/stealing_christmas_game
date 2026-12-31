@@ -36,13 +36,13 @@ export function activeGoals(state: Save, { things, people }: World): Goal[] {
       return people
         .filter((agent) => agent.kind === (id === Mission.ExpressDelivery ? 'Courier' : 'Patrol'))
         .filter(
-          (agent) => agent.down <= 0 && !done.includes('npc' + agent.phase) && agent.mesh.isEnabled(),
+          (agent) => agent.down <= 0 && !done.includes(agent.id) && agent.mesh.isEnabled(),
         )
         .map((agent) => ({
           x: agent.x,
           z: agent.z,
           label: id === Mission.ExpressDelivery ? 'Intercept courier' : 'Snowball the patrol',
-          id: 'npc' + agent.phase,
+          id: agent.id,
         }))
     case Mission.NorthPoleLogistics:
       return step < 3

@@ -64,7 +64,9 @@ Mouse look is independent of ski, sled and snowmobile steering. While holstered,
 
 Use **Settings → Distance & speed** to switch between metric (metres and km/h) and imperial (feet and mph). This only affects the HUD.
 
-Change bindings under Controls. Settings include sound effects volume, render quality, sensitivity, field of view and motion effects. The gliding and carving loops respond to speed, terrain, and braking. They fade out on jumps and stop on pause. Checkpoint saves and autosaves have separate localStorage slots. The autosave updates during play, on mission changes and on page exit. Loading a checkpoint replaces the current autosave.
+Change bindings under Controls. Settings include sound effects volume, render quality, sensitivity, field of view and motion effects. The gliding and carving loops respond to speed, terrain, and braking. They fade out on jumps and stop on pause.
+
+Autosaves and manual checkpoints use separate browser storage slots. The autosave updates during play, on mission changes and on page exit. Loading a checkpoint replaces the current autosave. Controls and settings are stored separately, so loading a checkpoint keeps your latest preferences. The pre-release v2 format starts a fresh game and leaves earlier progress entries untouched.
 
 ## Jax
 
@@ -88,7 +90,9 @@ The lightning icon counts bolts. Banking gifts earns one bolt per gift, even whe
 
 Scroll through owned weapons in slot order or press a number. The strip shows each weapon’s magazine and reserve. Switching during a reload cancels it. Selecting the same slot keeps the reload going. A quick click during a draw fires when the new weapon is ready.
 
-The **North Star sniper** is hidden among the pines off the Expert run. Look for a purple case with a gold star. Press E to collect it, then 8 to draw it. Right click for a 4× scope using your chosen aim mode. The Arsenal upgrade also unlocks it. The Armory refills it for free.
+You start with the snowball launcher and peppermint pistol. Find cases around the valley to unlock the other six weapons.
+
+The **North Star sniper** is hidden among the pines off the Expert run. Look for a purple case with a gold star. Press E to collect it, then 8 to draw it. Right click for a 4× scope using your chosen aim mode. The Armory refills it for free.
 
 Firing a shot or assaulting someone starts a one-cane alert. Additional shots alone cannot raise it. The first fatality triggers an armed pursuit. Further kills build toward the next tier, with more weight for officer deaths and incidents seen by patrols. The threshold increases at higher tiers. Partial progress toward the next cane stays with you until you escape. A Ribbon Rifle hit is lethal. Snowmobile collisions start dealing damage at 3 m/s. A direct impact at 8 m/s or above is lethal. Characters respawn after 25 seconds.
 
@@ -128,7 +132,7 @@ Only base pay changes. Each banked present still pays 1 bolt. Stockings and mitt
 - Use the depot's front entrance. Activate its three switches in the order shown in your HUD. A wrong switch resets the sequence and triggers at least two canes. Walk or drive through the open doorway to reach freight.
 - For Sleigh Ride, drive through all three parcels and bring that snowmobile back to the garage. In Christmas Eve, driving through the freight transfers it into your sack for the last stages. Hijacking freight triggers two canes, the blackout three and stealing the star four.
 - The locker inside HQ provides free ammunition. The workshop offers equipment, a snowmobile cargo rack, radar, cosmetics and expanded storage. After buying the Comet sled, switch between the nimble Comet and the larger Freighter from Inventory. The garage terminal retrieves a snowmobile with its cargo.
-- Your last snowmobile stays where you leave it. Two minutes of play after you switch rides, the previous snowmobile returns to its original bay with cargo and damage intact. It waits until it stops, its bay is clear and you are at least 30 metres from both locations. Older saves automatically convert parked cars to snowmobiles and keep their cargo.
+- Your last snowmobile stays where you leave it. Two minutes of play after you switch rides, the previous snowmobile returns to its original bay with cargo and damage intact. It waits until it stops, its bay is clear and you are at least 30 metres from both locations.
 
 ## Cheer
 
@@ -145,10 +149,11 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 
 ## Code guide
 
-- `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure. The numeric IDs in `Mission`, `Upgrade` and `Weapon` are stored in saves. Keep the catalog entries in that order.
+- `src/valley.ts` defines the terrain, districts, equipment, job catalog and save structure. The numeric IDs in `Mission`, `Upgrade` and `Weapon` are stored in saves. Keep these IDs stable when adding or removing content.
+- `src/saves.ts` manages the versioned progress slots and separate preferences. Use defaults for new fields so additions can load without a reset.
 - `src/objectives.ts` resolves the current objective and waypoint targets for each mission.
 - `src/parkSession.ts` tracks freestyle tricks from takeoff to landing and builds the park checklist.
-- `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Each NPC has a stable `phase` for mission IDs and animation, plus a `groupIndex` for population changes.
+- `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Couriers and officers have explicit IDs for saved mission targets. Keep those IDs when moving or reordering spawns. The `phase` and `groupIndex` fields control animation, behavior and population changes.
 - `src/agents.ts` handles NPC visibility, movement and animation. `src/collision.ts` indexes static obstacles for movement and projectile checks.
 - `src/render.ts`, `src/models.ts` and `src/town.ts` define the shaders and meshes. `src/shadows.ts` projects nearby scenery and moving objects onto a filtered shadow map. Its resolution follows the graphics quality setting. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.
 - `src/ski.ts` calculates the ski and sled motion. `src/snowmobile.ts` handles the drivetrain, traction and suspension. The first-person snowmobile is in `src/models.ts`. `src/sound.ts` mixes surface contact, engine loops and one-shot effects.

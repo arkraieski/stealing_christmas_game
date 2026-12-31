@@ -193,10 +193,15 @@ async function checkCheckpoint() {
   await page.locator('#task').getByText('Downhill Dash', { exact: false }).waitFor()
   await press('p')
   await click('save')
-  const manual = await page.evaluate(() => JSON.parse(localStorage.getItem('frostfall-v1manual')))
+  const manual = await page.evaluate(async () => {
+    const { saveSlots } = await import('/src/saves.ts')
+    return JSON.parse(localStorage.getItem(saveSlots.manual))
+  })
   assert.equal(manual.job.id, downhillDashId)
-  assert.equal(manual.settings.keys.Crouch, 'KeyV')
-  assert.equal(manual.settings.reduced, true)
+  assert.ok(!('settings' in manual))
+  await click('Settings')
+  await page.selectOption('#aimMode', 'toggle')
+  await press('Escape')
   await click('play')
   await press('f')
   await page.waitForFunction(() =>
@@ -208,16 +213,30 @@ async function checkCheckpoint() {
   assert.match(await page.locator('.primary').innerText(), /continue/i)
   await page.click('.primary')
   await page.waitForFunction(() => document.querySelector('#gear')?.textContent.includes('Skis'))
+  const preferences = await page.evaluate(async () => {
+    const { saveSlots, settingsKey } = await import('/src/saves.ts')
+    const auto = JSON.parse(localStorage.getItem(saveSlots.auto))
+    if ('settings' in auto) throw Error('Autosave contains settings')
+    return JSON.parse(localStorage.getItem(settingsKey))
+  })
+  assert.equal(preferences.keys.Crouch, 'KeyV')
+  assert.equal(preferences.reduced, true)
+  assert.equal(preferences.aimMode, 'toggle')
   await shot('resume')
   assert.match(await page.locator('#gear').textContent(), /mph/)
 }
 
+// Apply test positions after the outgoing page has written its autosave.
+async function stageAutosave(update) {
+  const slot = await page.evaluate(async () => (await import('/src/saves.ts')).saveSlots.auto)
+  await page.addInitScript(update, slot)
+}
+
 async function checkArmory() {
   // Refill at the physical locker without opening any menu.
-  await page.addInitScript(() => {
+  await stageAutosave((id) => {
     if (sessionStorage.getItem('armoryTest')) return
     sessionStorage.setItem('armoryTest', '1')
-    const id = 'frostfall-v1auto'
     const state = JSON.parse(localStorage.getItem(id))
     Object.assign(state, {
       x: -7,
@@ -253,10 +272,9 @@ async function checkArmory() {
 }
 
 async function checkSleighbucks() {
-  await page.addInitScript(() => {
+  await stageAutosave((id) => {
     if (sessionStorage.getItem('cafeTest')) return
     sessionStorage.setItem('cafeTest', '1')
-    const id = 'frostfall-v1auto'
     const state = JSON.parse(localStorage.getItem(id))
     Object.assign(state, {
       x: 50,
@@ -302,7 +320,8 @@ async function checkSkiRack() {
     save.history.push(Mission.SlalomSpecial, Mission.HomeForTheHolidays, Mission.ChristmasEve,
       Mission.SilentNight, Mission.GrumpyNeighbor)
     save.best[Mission.SlalomSpecial] = 19.675
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   })
   await park.reload()
   await park.click('.primary')
@@ -358,7 +377,8 @@ async function checkTreeHeist() {
     const { fresh } = await import('/src/valley.ts')
     const save = { ...fresh(), x: -94, z: 21, pitch: 0.02 }
     Object.assign(save.cars[2], { x: -91, z: 15, yaw: Math.PI })
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   })
   await scene.reload()
   await scene.click('.primary')
@@ -394,7 +414,8 @@ async function checkDefeat(outcome) {
     const { fresh } = await import('/src/valley.ts')
     const arrest = outcome === 'Busted'
     const save = { ...fresh(), x: 16, z: arrest ? 0 : -9, hp: 1, bag: 1, heat: arrest ? 1 : 2 }
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   }, outcome)
   await scene.reload()
   await scene.click('.primary')
@@ -408,10 +429,9 @@ async function checkDefeat(outcome) {
 
 async function checkWanted() {
   // Face an officer in town and verify the pursuit and search cues.
-  await page.addInitScript(() => {
+  await stageAutosave((id) => {
     if (sessionStorage.getItem('staged')) return
     sessionStorage.setItem('staged', '1')
-    const id = 'frostfall-v1auto'
     const state = JSON.parse(localStorage.getItem(id))
     Object.assign(state, {
       x: 26,
@@ -426,7 +446,6 @@ async function checkWanted() {
       weapon: 1,
       owned: [0, 1, 2, 3, 4, 5, 6],
     })
-    state.settings.reduced = false
     localStorage.setItem(id, JSON.stringify(state))
   })
   await page.reload()
@@ -460,8 +479,7 @@ async function checkWanted() {
 async function checkSnowmobile() {
   // Use a disposable save beside the summit machine. Test actual decoded
   // loop playback rates and the rendered driver's view on entering it.
-  await page.addInitScript(() => {
-    const id = 'frostfall-v1auto'
+  await stageAutosave((id) => {
     const state = JSON.parse(localStorage.getItem(id))
     Object.assign(state, {
       x: 14,
@@ -473,7 +491,6 @@ async function checkSnowmobile() {
       job: null,
       heat: 0,
     })
-    state.settings.reduced = false
     state.cars[0].load = 2
     localStorage.setItem(id, JSON.stringify(state))
   })
@@ -550,7 +567,8 @@ async function checkGarageTerminal(location) {
     const save = Object.assign(fresh(), { x, z: z + 2.5, bag: 1 })
     save.cars[0].load = 3
     save.cars[1].load = 2
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   }, location)
   await terminal.reload()
   await terminal.click('.primary')
@@ -568,7 +586,7 @@ async function checkGarageTerminal(location) {
   await terminal.screenshot({ path: 'test-garage-terminal.png' })
   await terminal.click('[data-do=bank-0]')
   assert.equal(await terminal.locator('[data-do=bank-0]').count(), 0)
-  const saved = await terminal.evaluate(() => JSON.parse(localStorage.getItem('frostfall-v1auto')))
+  const saved = await terminal.evaluate(async () => (await import('/src/saves.ts')).read())
   assert.deepEqual([saved.credits, saved.stored, saved.bag, saved.cars[0].load, saved.cars[1].load], [3, 3, 1, 0, 2])
   await terminal.close()
 }
@@ -583,8 +601,10 @@ async function checkNorthStar() {
   await summit.evaluate(async () => {
     const { fresh, Weather } = await import('/src/valley.ts')
     const save = Object.assign(fresh(), { x: 84, z: -194.6, hour: 12, weather: Weather.Clear, pitch: 0.65 })
-    save.settings.quality = 2
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { settingsKey } = await import('/src/saves.ts')
+    localStorage.setItem(settingsKey, JSON.stringify({ quality: 2 }))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   })
   await summit.reload()
   await summit.click('.primary')
@@ -634,7 +654,8 @@ async function checkSnowPatrol() {
     const { fresh, Weather } = await import('/src/valley.ts')
     const { maxHeat } = await import('/src/patrol.ts')
     const save = Object.assign(fresh(), { x: 0, z: -218, hour: 12, heat: maxHeat, weather: Weather.Clear, pitch: 0 })
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   })
   await chase.reload()
   await chase.click('.primary')
@@ -651,17 +672,17 @@ async function checkSnowPatrol() {
 }
 
 async function checkVictoryAndWorkshop() {
-  // An older save with just one point left must not win on a rounded average.
+  // A save with one point left must not win on a rounded average.
   const finale = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   finale.on('pageerror', (error) => errors.push(error.stack))
   await finale.goto('http://127.0.0.1:5173/')
   await finale.evaluate(async () => {
     const { fresh, district } = await import('/src/valley.ts')
     const save = Object.assign(fresh(), { x: -56, z: 15, credits: 9, history: [0, 2, 3, 5, 7] })
-    delete save.christmasStolen
     save.cheer.fill(0)
     save.cheer[district(save.x, save.z)] = 1
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(save))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(save)
   })
   await finale.reload()
   await finale.click('.primary')
@@ -676,6 +697,8 @@ async function checkVictoryAndWorkshop() {
   await finale.keyboard.press('Tab')
   await finale.click('.boltBalance')
   await finale.getByRole('heading', { name: 'Workshop', exact: true }).waitFor()
+  assert.doesNotMatch(await finale.locator('.content').innerText(), /Arsenal|double damage/i)
+  assert.match(await finale.locator('.boltBalance').textContent(), /9 Bolts/)
   await finale.locator('article').filter({ hasText: 'Bottomless sack' }).getByRole('button').click()
   assert.match(await finale.locator('.boltBalance').textContent(), /6 Bolts/)
   await finale.reload()

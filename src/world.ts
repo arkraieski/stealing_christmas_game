@@ -39,6 +39,7 @@ export type Thing = Point & { id: string; kind: string; name: string; y: number;
 export type Wall = Point & { halfWidth: number; halfDepth: number; topY: number }
 type Building = Point & { width: number; depth: number; height: number }
 export type Agent = Point & {
+  id: string
   kind: string
   mesh: Mesh
   origin: Point
@@ -55,23 +56,24 @@ const worldSeed = 557
 const decorationLayers = 4
 const tileSize = 100
 const peakCount = 58
+// These IDs are saved in mission progress. Keep them when moving or reordering spawns.
 const courierStarts = [
-  [-66, 5],
-  [26, 77],
-  [73, 21],
+  ['courier-west', -66, 5],
+  ['courier-south', 26, 77],
+  ['courier-east', 73, 21],
 ] as const
 const patrolStarts = [
-  [16, 1],
-  [-22, 52],
-  [76, 88],
-  [108, 12],
-  [-66, 54],
-  [26, -32],
-  [118, 85],
-  [72, 46],
-  [-117, -11],
-  [3, 110],
-  [-23, 78],
+  ['patrol-01', 16, 1],
+  ['patrol-02', -22, 52],
+  ['patrol-03', 76, 88],
+  ['patrol-04', 108, 12],
+  ['patrol-05', -66, 54],
+  ['patrol-06', 26, -32],
+  ['patrol-07', 118, 85],
+  ['patrol-08', 72, 46],
+  ['patrol-09', -117, -11],
+  ['patrol-10', 3, 110],
+  ['patrol-11', -23, 78],
 ] as const
 export const population = {
   patrols: patrolStarts.length,
@@ -82,12 +84,12 @@ export const population = {
   health: 2,
 }
 
-// Phase is also the saved mission target ID. Preserve group order when placing people.
 function populate(random: () => number) {
   const people: Agent[] = []
-  function spawn(kind: string, x: number, z: number, groupIndex: number) {
+  function spawn(kind: string, x: number, z: number, groupIndex: number, id = kind + '-' + groupIndex) {
     const phase = people.length
     people.push({
+      id,
       kind,
       x,
       z,
@@ -102,8 +104,8 @@ function populate(random: () => number) {
       groupIndex,
     })
   }
-  courierStarts.forEach(([x, z], index) => spawn('Courier', x, z, index))
-  patrolStarts.forEach(([x, z], index) => spawn('Patrol', x, z, index))
+  courierStarts.forEach(([id, x, z], index) => spawn('Courier', x, z, index, id))
+  patrolStarts.forEach(([id, x, z], index) => spawn('Patrol', x, z, index, id))
   for (let index = 0; index < population.riders; index++) {
     const phase = people.length
     const z = -280 + random() * 200

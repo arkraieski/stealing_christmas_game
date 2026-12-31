@@ -21,10 +21,11 @@ import {
   clamp,
   district,
 } from './valley'
+import { read, readSettings, settingsKey } from './saves'
 import { renderer } from './render'
 import { build, underRoof } from './world'
 import {
-  createGame, type Defeat, type Game, avg, cheerLabel, read, locked, missionPay, raceTarget, raceTime, theft,
+  createGame, type Defeat, type Game, avg, cheerLabel, locked, missionPay, raceTarget, raceTime, theft,
 } from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
@@ -33,7 +34,6 @@ import { wheelStepPixels } from './weapons'
 
 const timing = { noticeMs: 3200, loadRetryMs: 120, initDelayMs: 150, maxFrameSeconds: 0.086 }
 const titleActions = ['play', 'Controls', 'Settings']
-const settingsKey = 'frost-options'
 const snowMotion = {
   pool: 1100,
   menuCount: 95,
@@ -62,22 +62,7 @@ let game: Game,
   requestingLock = false,
   manual = read('manual'),
   auto = read(),
-  state = auto || fresh()
-try {
-  state.settings = JSON.parse(localStorage.getItem(settingsKey) || 'null') || state.settings
-} catch {}
-function loadSettings() {
-  state.settings = { ...defaults, ...state.settings }
-  delete state.settings.keys.Drop
-  if (!state.settings.keys.Jax) {
-    // Respect any earlier custom binding that already uses J.
-    state.settings.keys.Jax =
-      ['KeyJ', 'KeyB', 'KeyN', 'KeyY', 'KeyU', 'KeyL'].find(
-        (code) => !Object.values(state.settings.keys).includes(code),
-      ) ?? 'KeyJ'
-  }
-}
-loadSettings()
+  state = { ...fresh(), ...auto, settings: readSettings() }
 const audio = snowAudio()
 function toast(msg: string, outcome?: Defeat) {
   const element = $('#toast')
@@ -362,7 +347,7 @@ function workshop() {
   return (
     '<h2>Workshop</h2><p>Buy permanent upgrades here. Earn bolts from jobs and discoveries, or bank presents for one bolt each.</p>' +
     item(Upgrade.TwinTips) +
-    upgrades.map((_, index) => index === Upgrade.TwinTips ? '' : item(index)).join('')
+    Object.values(Upgrade).filter((id) => id !== Upgrade.TwinTips).map(item).join('')
   )
 }
 function garage() {
@@ -499,7 +484,7 @@ function switchSled() {
   open('Inventory')
 }
 function purchaseUpgrade(index: number) {
-  if (game.hasUpgrade(index)) return
+  if (!upgrades[index] || game.hasUpgrade(index)) return
   if (index === Upgrade.TwinTips && game.status.air) return toast('Land before changing skis')
   const [, , cost] = upgrades[index]
   if (state.credits < cost) {
@@ -513,7 +498,6 @@ function purchaseUpgrade(index: number) {
     toast('Twin tips fitted')
   }
   if (index === Upgrade.CometSled) state.comet = state.bag <= 11
-  if (index === Upgrade.Arsenal) state.owned = guns.map((_, index) => index)
   game.save()
   let scroll = $('.content').scrollTop
   open(screen)
@@ -529,8 +513,6 @@ function saveCheckpoint() {
 function loadCheckpoint() {
   if (!manual) return open('load')
   Object.assign(state, structuredClone(manual))
-  loadSettings()
-  saveSettings()
   game.save()
   location.reload()
 }

@@ -31,7 +31,8 @@ async function captureView({ name, ...pose }) {
   await page.evaluate(async (pose) => {
     const { fresh, holstered } = await import('/src/valley.ts')
     const state = Object.assign(fresh(), { weapon: holstered, bag: 0 }, pose)
-    localStorage.setItem('frostfall-v1auto', JSON.stringify(state))
+    const { writeProgress } = await import('/src/saves.ts')
+    writeProgress(state)
   }, pose)
   await page.reload()
   await page.click('.primary')

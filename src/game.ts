@@ -34,10 +34,10 @@ import {
   district,
   round,
   type Point,
-  fresh,
   Weather,
   weatherNames,
 } from './valley'
+import { type SaveSlot, writeProgress } from './saves'
 import { updatePopulation, moveAgent, warnCouriers } from './agents'
 import { createCollisionMap } from './collision'
 import { type World, type Thing, type Agent, underRoof } from './world'
@@ -225,46 +225,6 @@ export function missionPay(state: Save, id: number) {
 }
 export const raceTarget = (state: Save, id: number) => race(id) ? state.best[id] : undefined
 export const raceTime = (seconds: number) => seconds.toFixed(3) + 's'
-export const saveKey = 'frostfall-v1'
-export function read(slot = 'auto'): Save | null {
-  try {
-    let val = localStorage.getItem(saveKey + slot)
-    if (val) {
-      const state: Save = { ...fresh(), ...JSON.parse(val) }
-      // New slots inherit their starting supply without refilling legacy slots.
-      guns.forEach((gun, slot) => {
-        state.ammo[slot] ??= gun.clip
-        state.reserve[slot] ??= gun.clip * reserveMagazines
-        if (state.up.includes(Upgrade.Arsenal) && !state.owned.includes(slot)) state.owned.push(slot)
-      })
-      // Older saves tracked taken gifts without recording when they were picked up.
-      for (const id of state.found)
-        if (id.startsWith('gift')) state.giftRespawns[id] ??= state.elapsed + giftRespawnSeconds
-      state.heat = clamp(Math.ceil(state.heat), 0, maxHeat)
-      // Old saves could be partway through cooling down from a higher tier.
-      if (state.search && 'peak' in state.search) {
-        if (state.search.peak !== state.heat) state.search.time = 0
-        delete state.search.peak
-      }
-      // Reuse legacy parking slots, cargo and the current ride index.
-      if (state.ride >= 0) state.lastRide = state.ride
-      state.cars = state.cars.map(({ x, z, yaw, hp, load, returnAt }, index) => {
-        const home = snowmobileHomes[index]
-        const parked = index === state.lastRide || (x === home.x && z === home.z && !yaw)
-        return {
-          x,
-          z,
-          yaw,
-          hp,
-          load,
-          returnAt: parked ? null : (returnAt ?? state.elapsed + snowmobileReturnSeconds),
-        }
-      })
-      return state
-    }
-  } catch {}
-  return null
-}
 export type Defeat = 'Busted' | 'Wasted'
 
 export function createGame(
@@ -345,9 +305,9 @@ export function createGame(
   const car = () => state.cars[state.ride]
   const bodyHeight = () => ground(state.x, state.z) + (car() ? motor.travel : air)
   const storeMax = () => (hasUpgrade(Upgrade.VaultAnnex) ? 200 : 40)
-  function save(slot = 'auto') {
+  function save(slot: SaveSlot = 'auto') {
     try {
-      localStorage.setItem(saveKey + slot, JSON.stringify(state))
+      writeProgress(state, slot)
       return true
     } catch {
       toast('Storage unavailable · Check browser permissions')
@@ -1571,9 +1531,9 @@ export function createGame(
       agent.kind === 'Patrol' &&
       state.job?.id === Mission.Snowball &&
       source === Weapon.SnowballLauncher &&
-      !state.job.done.includes('npc' + agent.phase)
+      !state.job.done.includes(agent.id)
     )
-      progress('npc' + agent.phase)
+      progress(agent.id)
     panic(agent.x, agent.z)
     hit = 0.24
     if (!killed) return
@@ -1704,7 +1664,6 @@ export function createGame(
       -sin(state.pitch),
       cos(state.yaw) * cos(state.pitch),
     )
-    const damage = gun.damage * (hasUpgrade(Upgrade.Arsenal) ? 2 : 1)
     if (gun.velocity) {
       const type =
         slot === Weapon.SnowballLauncher
@@ -1717,7 +1676,7 @@ export function createGame(
         direction.scale(gun.velocity),
         ballistics.lifetime,
         type,
-        damage,
+        gun.damage,
       )
       return
     }
@@ -1736,7 +1695,7 @@ export function createGame(
         break
       }
       if (collide(origin)) {
-        strike(origin, damage, shotgun ? ballistics.shotgunRadius : 0)
+        strike(origin, gun.damage, shotgun ? ballistics.shotgunRadius : 0)
         break
       }
     }
@@ -2077,7 +2036,6 @@ export function createGame(
       prompt = transit ? 'Hop off' : near()?.label || ''
       render.draw(state)
       // Resolve the last pickup, mission rewards and scenery before pausing.
-      // Also covers older saves that already reached zero.
       if (!state.christmasStolen && allDistrictsDark(state)) {
         state.christmasStolen = true
         save()

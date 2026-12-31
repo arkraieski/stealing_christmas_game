@@ -190,7 +190,7 @@ export function warnCouriers(
   const job = state.job
   if (job?.id !== Mission.ExpressDelivery) return
   for (const agent of people) {
-    if (agent.kind !== 'Courier' || !agent.mesh.isEnabled() || job.done.includes('npc' + agent.phase))
+    if (agent.kind !== 'Courier' || !agent.mesh.isEnabled() || job.done.includes(agent.id))
       continue
     if (patrols.inView(agent, courier.sight, targetY, crouch))
       agent.panic = max(agent.panic, courier.fleeSeconds)

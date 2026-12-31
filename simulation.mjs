@@ -15,12 +15,13 @@ try {
   const report = await page.evaluate(async () => {
     const {
       fresh, run, ops, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather, parkPosition,
-      guns, scopeMagnification, reserveMagazines,
+      guns, scopeMagnification,
     } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
     const { rail, railSurface } = await import('/src/parkRail.ts')
-    const { createGame, read, giftRespawnSeconds, snowmobileReturnSeconds, theft, missionPay } =
+    const { read } = await import('/src/saves.ts')
+    const { createGame, giftRespawnSeconds, snowmobileReturnSeconds, theft, missionPay } =
       await import('/src/game.ts')
     const render = renderer(document.createElement('canvas'))
     render.draw = () => {}
@@ -92,7 +93,6 @@ try {
     checkLethalPatrolHit()
     checkImpactsAndRoads()
     checkCompanion()
-    checkLegacySave()
     checkGiftRespawns()
     checkVictory()
     checkLocalDialogue()
@@ -109,6 +109,7 @@ try {
     checkParkRail()
     checkParkSession()
     checkRaceRecords()
+    checkSavedTargets()
     checkReplayPayouts()
     return { failedMissions, completedDescent }
 
@@ -1780,39 +1781,32 @@ try {
       console.log('Passed North Star pickup, hold and toggle aim, reload and switching')
     }
 
-    function checkLegacySave() {
-      const oldSave = { ...fresh(), heat: 1.2, mode: 'Drive', ride: 3 }
-      oldSave.cars[3] = { ...oldSave.cars[3], type: 3, load: 7, hp: 71 }
-      oldSave.up = [Upgrade.Arsenal]
-      oldSave.owned = guns.slice(0, Weapon.NorthStar).map((_, slot) => slot)
-      oldSave.ammo.pop()
-      oldSave.reserve.pop()
-      oldSave.reserve[0] = 0
-      delete oldSave.giftRespawns
-      delete oldSave.twinTips
-      oldSave.elapsed = 45
-      oldSave.found = ['gift15', 'sock0']
-      delete oldSave.lastWeapon
-      delete oldSave.search
-      localStorage.setItem('frostfall-v1legacy', JSON.stringify(oldSave))
-      const updated = read('legacy')
-      if (updated.twinTips !== false) throw Error('Legacy saves should start on all-mountain skis')
-      const slot = Weapon.NorthStar
-      if (!updated.owned.includes(slot) || updated.ammo[slot] !== guns[slot].clip ||
-          updated.reserve[slot] !== guns[slot].clip * reserveMagazines || updated.reserve[0] !== 0)
-        throw Error('Legacy Arsenal upgrade')
-      if (updated.giftRespawns.gift15 !== oldSave.elapsed + giftRespawnSeconds || 'sock0' in updated.giftRespawns)
-        throw Error('Legacy gift timers')
-      if (
-        updated.heat !== 2 ||
-        updated.lastWeapon !== 0 ||
-        updated.ride !== 3 ||
-        updated.cars[3].load !== 7 ||
-        updated.cars[3].hp !== 71 ||
-        'type' in updated.cars[3]
-      )
-        throw Error('Vehicle conversion')
-      console.log('Passed legacy pickup save conversion')
+    function checkSavedTargets() {
+      const ids = world.people.map((agent) => agent.id)
+      if (new Set(ids).size !== ids.length) throw Error('Duplicate character ID')
+      for (const id of [Mission.ExpressDelivery, Mission.Snowball]) {
+        stageQuietTown()
+        game.start(id)
+        tick()
+        const [first, second] = game.goals()
+        const target = world.people.find((agent) => agent.id === first.id)
+        const other = world.people.find((agent) => agent.id === second.id)
+        if (!target || !other) throw Error('Missing character ID on mission goal')
+        player.job.done.push(first.id)
+        player.job.step++
+        game.save('manual')
+        // Reproduce a different spawn order without changing either character's identity.
+        const phase = target.phase
+        target.phase = other.phase
+        other.phase = phase
+        Object.assign(player, read('manual'))
+        const remaining = game.goals().map((goal) => goal.id)
+        other.phase = target.phase
+        target.phase = phase
+        if (remaining.includes(first.id) || !remaining.includes(second.id))
+          throw Error('Checkpoint reassigned a completed target')
+      }
+      console.log('Passed saved courier and patrol identities across spawn order changes')
     }
   })
   assert.equal(report.completedDescent, true)

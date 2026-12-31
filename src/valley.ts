@@ -164,7 +164,6 @@ export const Upgrade = {
   CometSled: 1,
   BottomlessSack: 2,
   CargoRack: 3,
-  Arsenal: 4,
   VaultAnnex: 5,
   Radar: 6,
   GhostRun: 7,
@@ -184,18 +183,18 @@ export const guns = [
   { name: 'Coal cannon', clip: 2, cool: 0.9, damage: 6, velocity: 33, color: 0x817da4 },
   { name: 'North Star sniper', clip: 3, cool: 1.35, damage: 5, velocity: 0, color: 0xbb8aff },
 ]
-export const upgrades: readonly [name: string, description: string, cost: number][] = [
-  ['Racing edges', 'Faster carving and grip', 2],
-  ['Comet sled', 'Speed and agility · 5 cargo', 3],
-  ['Bottomless sack', 'Carry 12 on foot', 3],
-  ['Cargo rack', 'Double snowmobile cargo space', 4],
-  ['Arsenal upgrade', 'All weapons and double damage', 5],
-  ['Vault annex', 'Storage grows to 200', 4],
-  ['Radar', 'Show patrols and secrets', 3],
-  ['Ghost run', 'Open the west forest chute', 2],
-  ['Gold cuffs', 'Deluxe jacket trim', 1],
-  ['Twin-tip skis', 'Spin faster off jumps and land switch. Swap skis in Inventory.', 10],
-]
+type WorkshopItem = readonly [name: string, description: string, cost: number]
+export const upgrades: Readonly<Record<number, WorkshopItem>> = {
+  [Upgrade.RacingEdges]: ['Racing edges', 'Faster carving and grip', 2],
+  [Upgrade.CometSled]: ['Comet sled', 'Speed and agility · 5 cargo', 3],
+  [Upgrade.BottomlessSack]: ['Bottomless sack', 'Carry 12 on foot', 3],
+  [Upgrade.CargoRack]: ['Cargo rack', 'Double snowmobile cargo space', 4],
+  [Upgrade.VaultAnnex]: ['Vault annex', 'Storage grows to 200', 4],
+  [Upgrade.Radar]: ['Radar', 'Show patrols and secrets', 3],
+  [Upgrade.GhostRun]: ['Ghost run', 'Open the west forest chute', 2],
+  [Upgrade.GoldCuffs]: ['Gold cuffs', 'Deluxe jacket trim', 1],
+  [Upgrade.TwinTips]: ['Twin-tip skis', 'Spin faster off jumps and land switch. Swap skis in Inventory.', 10],
+}
 export const bindings: Record<string, string> = {
   Forward: 'KeyW',
   Back: 'KeyS',
@@ -484,8 +483,7 @@ export function fresh() {
     hour: 18.3,
     weather: 0,
     elapsed: 0,
-    // Preserve the save key and mission mount index from the mixed fleet.
-    lastRide: -1,
+      lastRide: -1,
     cars: snowmobileHomes.map((home) => ({
       ...home,
       yaw: 0,
