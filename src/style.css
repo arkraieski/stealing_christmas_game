@@ -34,7 +34,7 @@ canvas#world,
   pointer-events: none;
 }
 body:not(.playing) #hud,
-.panel #snow {
+body:not(.home) #snow {
   display: none;
 }
 body:not(.inGame):not(.playing) #menu {

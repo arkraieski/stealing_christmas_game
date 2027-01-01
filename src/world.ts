@@ -38,7 +38,7 @@ export type Thing = Point & { id: string; kind: string; name: string; y: number;
 // Collision tests use distances from the centre and a world-space top.
 // The map and roof checks use full building dimensions instead.
 export type Wall = Point & { halfWidth: number; halfDepth: number; topY: number }
-type Building = Point & { width: number; depth: number; height: number }
+type Building = Point & { width: number; depth: number; height: number; open: boolean }
 export type Agent = Point & {
   id: string
   kind: string
@@ -364,7 +364,7 @@ function house(
     residential = x === cottage.x && z === cottage.z,
     open = residential || !!label,
     roof = width * 0.23
-  buildings.push({ x, z, width, depth, height })
+  buildings.push({ x, z, width, depth, height, open })
   frontage(geometry, halo, x, y, z, width, depth, height, label)
   const wall = (wallX: number, wallZ: number, wallWidth: number, wallDepth: number, color: number) => {
     geometry.box(wallX, y + height * 0.5, wallZ, wallWidth, height, wallDepth, color, open ? 0.31 : 0)

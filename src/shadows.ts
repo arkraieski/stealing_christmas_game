@@ -1,9 +1,13 @@
+import { ShaderStore } from '@babylonjs/core/Engines/shaderStore'
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
+import shadowProjection from './shaders/shadowProjection.glsl?raw'
+import vertexSource from './shaders/shadowMap.vert.glsl?raw'
+import fragmentSource from './shaders/shadowMap.frag.glsl?raw'
 
 // Project along the valley's sun direction. A fixed ground footprint keeps
 // shadows stable when the player turns, changes FOV or rides the lift.
@@ -11,67 +15,14 @@ const span = 152
 const resolutions = [768, 1536, 2048]
 const lightX = 0.42
 const lightZ = 0.78
-const projection = `
-uniform vec3 shadowGrid; // projected centre in metres, texel size in metres
-const vec2 sunSlope = vec2(${lightX}, ${lightZ});
-const float shadowSpan = ${span}.0;
-vec2 shadowUV(vec3 p) {
-  return (p.xz - p.y * sunSlope - shadowGrid.xy) / shadowSpan + .5;
-}
-// Reserve room below the lake and above the highest tree at the summit.
-float sunDepth(vec3 p) { return (220. - p.y) / 240.; }
-`
 
-const vertexSource = `
-precision highp float;
-attribute vec3 position;
-uniform mat4 world;
-${projection}
-void main() {
-  vec3 p = (world * vec4(position, 1.)).xyz;
-  gl_Position = vec4(vec3(shadowUV(p), sunDepth(p)) * 2. - 1., 1.);
-}`
-
-// Store depth in two bytes so the pass works without floating-point targets.
-const fragmentSource = `
-precision highp float;
-void main() {
-  float depth = gl_FragCoord.z * 255.;
-  gl_FragColor = vec4(floor(depth) / 255., fract(depth), 0., 1.);
-}`
-
-export const shadowShader = `
-${projection}
-uniform sampler2D sunMap;
-float shadeAt(vec3 p, vec3 normal) {
-  vec2 offset = shadowUV(p) - .5;
-  float fade = 1. - smoothstep(.36, .49, length(offset));
-  if (fade <= 0.) return 0.;
-  float texel = shadowGrid.z / shadowSpan;
-  vec2 pixel = (offset + .5) / texel;
-  vec2 centre = floor(pixel) + .5;
-  vec2 fraction = pixel - centre;
-  float depth = sunDepth(p);
-  // Raise the comparison bias on steep surfaces so neighbouring samples
-  // on the same wall or branch do not create stripes.
-  float incidence = abs(normal.y + dot(normal.xz, sunSlope));
-  vec2 slope = min(vec2(3.), abs(normal.xz) / max(incidence, 1e-8));
-  float shade = 0.;
-  // Quadratic weights blend comparisons continuously across texel boundaries.
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      vec2 tap = vec2(float(x), float(y));
-      vec2 delta = abs(tap - fraction);
-      vec2 edge = 1.5 - delta;
-      vec2 w = mix(.75 - delta * delta, .5 * edge * edge, step(.5, delta));
-      vec2 packedDepth = texture2D(sunMap, (centre + tap) * texel).rg;
-      float gap = (depth - dot(packedDepth, vec2(1., 1./255.))) * 240.;
-      float bias = .035 + shadowGrid.z * dot(slope, delta);
-      shade += w.x * w.y * smoothstep(bias, bias + .12, gap);
-    }
-  }
-  return fade * shade;
-}`
+// Both passes must use the same projection as the CPU's shadow grid and culling.
+ShaderStore.IncludesShadersStore.valleyShadowProjection = shadowProjection
+export const shadowDefines = [
+  `#define SUN_SLOPE_X ${lightX}`,
+  `#define SUN_SLOPE_Z ${lightZ}`,
+  `#define SHADOW_SPAN ${span.toFixed(1)}`,
+]
 
 export function createShadows(scene: Scene, surface: ShaderMaterial) {
   const map = new RenderTargetTexture('Sun shadows', resolutions[1], scene, {
@@ -86,6 +37,7 @@ export function createShadows(scene: Scene, surface: ShaderMaterial) {
     {
       attributes: ['position'],
       uniforms: ['world', 'shadowGrid'],
+      defines: shadowDefines,
     },
   )
   caster.backFaceCulling = false

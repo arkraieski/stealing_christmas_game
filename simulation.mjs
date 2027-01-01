@@ -111,7 +111,29 @@ try {
     checkRaceRecords()
     checkSavedTargets()
     checkReplayPayouts()
+    checkSnowfall()
     return { failedMissions, completedDescent }
+
+    function checkSnowfall() {
+      stageQuietTown()
+      const flakes = render.scene.getMeshByName('snowfall')
+      const visibleCount = () => flakes.isEnabled() ? flakes.subMeshes[0].verticesCount : 0
+      player.weather = Weather.LightSnow
+      tick(60)
+      const light = visibleCount()
+      player.weather = Weather.Blizzard
+      tick()
+      const rising = visibleCount()
+      tick(60)
+      if (!(light > 0 && light < rising && rising < visibleCount()))
+        throw Error('Snowfall did not build gradually into a blizzard')
+      player.settings.reduced = true
+      tick()
+      if (visibleCount()) throw Error('Reduced motion kept snowfall enabled')
+      stageQuietTown()
+      if (visibleCount()) throw Error('Clear weather inherited snow after clock reset')
+      console.log('Passed snowfall transitions, reduced motion and clock reset')
+    }
 
     function checkReplayPayouts() {
       for (const [id, expected] of [

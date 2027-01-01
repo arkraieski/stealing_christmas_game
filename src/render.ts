@@ -1,4 +1,4 @@
-import { createShadows, shadowShader } from './shadows'
+import { createShadows, shadowDefines } from './shadows'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import '@babylonjs/core/Engines/Extensions/engine.alpha'
 import { Scene } from '@babylonjs/core/scene'
@@ -8,6 +8,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { PI, sin, cos, clamp, type Save } from './valley'
+import vertexSource from './shaders/alpine.vert.glsl?raw'
+import fragmentSource from './shaders/alpine.frag.glsl?raw'
+
 export { Vector3, Mesh }
 export type VertexPosition = [x: number, y: number, z: number]
 export const snow = 0xe2f3ff,
@@ -305,63 +308,7 @@ export class Geo {
     return mesh
   }
 }
-const vert = `precision highp float;
-attribute vec3 position; attribute vec4 color;
-uniform mat4 world,view,projection;
-varying vec4 col; varying vec3 point; varying vec2 uv;
-void main(){point=(world*vec4(position,1.)).xyz; col=color;
-vec4 v=view*vec4(point,1.);
-#ifdef HALO
-float i=mod(float(gl_VertexID),4.);
-uv=vec2(i==0.||i==3.?-1.:1.,i<2.?-1.:1.);
-v.xy+=uv*color.a/(i+1.);v.z-=min(.25,.045*v.z);
-#else
-uv=vec2(0.);
-#endif
-gl_Position=projection*v;}`
-const frag = `precision highp float;
-varying vec4 col;varying vec3 point;varying vec2 uv;
-uniform vec3 eye;uniform float day,mist,clock;
-#ifndef HALO
-${shadowShader}
-#endif
-vec3 sky(vec3 p){
- float h=clamp(p.y*1.65,0.,1.);
- vec3 base=mix(vec3(.35,.46,.76),vec3(.016,.036,.17),pow(h,.58));
- base=mix(base,mix(vec3(.88,.93,1.),vec3(.14,.54,.94),sqrt(h)),day);
- base+=vec3(.42,.12,.05)*exp(-abs(p.y)*7.)*(1.-day);
- return mix(base,vec3(.72,.8,.92),mist*.65);
-}
-void main(){
-vec3 dir=normalize(point-eye); float d=length(point-eye);
-float f=1.-exp(-pow(d*(.00172+mist*mist*.018),1.52));
-#ifdef HALO
-float a=max(0.,1.-length(uv));
-gl_FragColor=vec4(col.rgb,a*a*(.38+1.2*pow(a,6.))*(1.-f*.85));
-#else
-if(col.a>8.){
- vec3 c=sky(dir);
- float m=distance(dir,normalize(vec3(.355,.236,1.)));
- vec2 u=vec2(atan(dir.x,dir.z),dir.y)*145.;
- float star=fract(sin(dot(floor(u),vec2(43.81,31.74)))*42758.215);
- c+=((1.-smoothstep(.055,.057,m))*vec3(.98,.91,.65)+vec3(.29,.52,.73)*exp(-m*11.)+step(.986,star)*(1.-smoothstep(.0,.17,length(fract(u)-.5)))*smoothstep(.06,.35,dir.y)*(1.-day))*(1.-mist);
- gl_FragColor=vec4(c,1.);return;}
- vec3 c=col.rgb*mix(vec3(.46,.60,.86),vec3(.96,.98,1.),day);
- if(col.a<.05&&col.b>.74&&col.r>.55){
- float grains=fract(sin(dot(floor(point.xz*21.),vec2(18.4,88.7)))*22435.);
- c+=.013*(grains-.5)*(1.-smoothstep(8.,26.,d));
- c+=.015*sin(point.x*.65+sin(point.z)*.65+point.z*.35);
- }
- vec3 normal=cross(dFdx(point),dFdy(point));
- if(col.a<1. && d>1.){
-   float shadow=shadeAt(point, normal)*smoothstep(1.,1.6,d)*(.67+.33*day)*(1.-.8*mist);
-   c*=1.-vec3(.40,.30,.16)*shadow;
- }
- c=mix(c,col.rgb*1.19,min(col.a,1.));
- if(col.a>1.2)c*=1.+.14*sin(clock*4.+point.x*2.);
- gl_FragColor=vec4(mix(c,sky(dir),f*(1.-min(.69,col.a*.48))),1.);
-#endif
-}`
+
 export function renderer(canvas: HTMLCanvasElement) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false })
   scene = new Scene(engine)
@@ -377,12 +324,12 @@ export function renderer(canvas: HTMLCanvasElement) {
     const materialInstance = new ShaderMaterial(
       'alpine',
       scene,
-      { vertexSource: vert, fragmentSource: frag },
+      { vertexSource, fragmentSource },
       {
         attributes: ['position', 'color'],
         uniforms: ['world', 'view', 'projection', 'eye', 'day', 'mist', 'clock', 'shadowGrid'],
         samplers: glow ? [] : ['sunMap'],
-        defines: glow ? ['#define HALO'] : [],
+        defines: glow ? ['#define HALO'] : shadowDefines,
         needAlphaBlending: glow,
       },
     )

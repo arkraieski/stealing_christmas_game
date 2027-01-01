@@ -19,6 +19,7 @@ import {
 import { Geo, gold, type Mesh, type renderer } from './render'
 import type { Goal } from './objectives'
 import type { World } from './world'
+import { createSnowfall } from './snowfall'
 import type { Snowmobile } from './snowmobile'
 import type { Weapons } from './weapons'
 import { viewModel, snowmobileModel, patrolSnowmobile, gift, snowGear, christmasFir } from './models'
@@ -90,6 +91,7 @@ export function createSceneModels(
   weapons: Weapons,
 ) {
   const { things } = world
+  const updateSnowfall = createSnowfall(camera.getScene(), world)
   let signature = ''
   let model = ''
   let gear: Mesh | undefined
@@ -213,6 +215,7 @@ export function createSceneModels(
     coasting: WeakMap<Save['cars'][number], Snowmobile>,
     sleds: readonly PatrolSled[],
   ) {
+    updateSnowfall(state, camera.position)
     patrolVehicles.forEach(({ vehicle, rider, lamps }, index) => {
       const sled = sleds[index]
       vehicle.setEnabled(!!sled)

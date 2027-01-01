@@ -23,7 +23,7 @@ import {
 } from './valley'
 import { read, readSettings, settingsKey } from './saves'
 import { renderer } from './render'
-import { build, underRoof } from './world'
+import { build } from './world'
 import {
   createGame, type Defeat, type Game, avg, cheerLabel, locked, missionPay, raceTarget, raceTime, theft,
 } from './game'
@@ -34,17 +34,7 @@ import { wheelStepPixels } from './weapons'
 
 const timing = { noticeMs: 3200, loadRetryMs: 120, initDelayMs: 150, maxFrameSeconds: 0.086 }
 const titleActions = ['play', 'Controls', 'Settings']
-const snowMotion = {
-  pool: 1100,
-  menuCount: 95,
-  weatherCounts: [155, 0, 500, 55, 1050],
-  windThreshold: 700,
-  menuFall: 0.023,
-  fall: 0.11,
-  menuDrift: 0.011,
-  drift: 0.035,
-  strongWind: 0.46,
-}
+const titleSnow = { count: 95, fall: 0.023, drift: 0.011 }
 
 const canvas = $('#world') as HTMLCanvasElement,
   menu = $('#menu'),
@@ -89,29 +79,23 @@ function resize() {
 }
 window.addEventListener('resize', resize)
 resize()
-const flakes = Array.from({ length: snowMotion.pool }, () => ({
+const flakes = Array.from({ length: titleSnow.count }, () => ({
   x: Math.random(),
   y: Math.random(),
   size: Math.random(),
   opacity: Math.random(),
+  phase: Math.random() * Math.PI * 2,
 }))
-function snowfall(dt: number) {
+function drawTitleSnow(dt: number) {
   const { width, height } = snow
   snowContext.clearRect(0, 0, width, height)
-  if (state.settings.reduced || (!screen && underRoof(game.world, state))) return
-  const flakeCount = screen ? snowMotion.menuCount : snowMotion.weatherCounts[state.weather]
-  const fallSpeed = screen ? snowMotion.menuFall : snowMotion.fall
-  const drift =
-    flakeCount > snowMotion.windThreshold
-      ? snowMotion.strongWind
-      : screen
-        ? snowMotion.menuDrift
-        : snowMotion.drift
+  if (state.settings.reduced) return
   snowContext.fillStyle = '#fff'
-  for (let index = 0; index < flakeCount; index++) {
-    const flake = flakes[index]
-    flake.y = (flake.y + dt * fallSpeed * (0.55 + flake.size * 2)) % 1
-    flake.x = (flake.x + dt * drift * (0.65 + flake.size) + 1) % 1
+  for (const flake of flakes) {
+    flake.phase += dt * (0.7 + flake.size)
+    const drift = titleSnow.drift * (0.65 + flake.size + 0.5 * Math.sin(flake.phase))
+    flake.y = (flake.y + dt * titleSnow.fall * (0.55 + flake.size * 2)) % 1
+    flake.x = (flake.x + dt * drift) % 1
     snowContext.globalAlpha = 0.16 + flake.opacity * 0.66
     snowContext.beginPath()
     snowContext.ellipse(
@@ -121,7 +105,7 @@ function snowfall(dt: number) {
       0.55 + 2.09 * flake.size * flake.size,
       0,
       0,
-      7,
+      Math.PI * 2,
     )
     snowContext.fill()
   }
@@ -684,7 +668,7 @@ function frame(now: number) {
     audio.update(state, game.status)
     hud()
   }
-  snowfall(dt)
+  if (screen === 'Title') drawTitleSnow(dt)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
