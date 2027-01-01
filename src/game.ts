@@ -37,6 +37,7 @@ import {
   Weather,
   weatherNames,
 } from './valley'
+import { localLine } from './cheer'
 import { type SaveSlot, writeProgress } from './saves'
 import { updatePopulation, moveAgent, warnCouriers } from './agents'
 import { createCollisionMap } from './collision'
@@ -981,13 +982,14 @@ export function createGame(
       return {
         label: 'Talk to ' + agent.kind.toLowerCase(),
         act: () => {
+          const area = district(agent.x, agent.z)
           toast(
             agent.kind +
               ' · ' +
               (state.heat > 1
                 ? 'That’s the one! Call the cocoa cops!'
-                : avg(state) < 60
-                  ? 'We had a tree here. I think.'
+                : state.cheer[area] <= 75 || agent.phase % 2 === 0
+                  ? localLine(area, state.cheer[area])
                   : agent.kind === 'Courier'
                     ? 'One more shift and I’m switching to email.'
                     : [
@@ -1003,6 +1005,34 @@ export function createGame(
   function blocked(x: number, z: number, radius: number, height = ground(state.x, state.z) + air) {
     return blockedAtHeight(x, z, radius, height)
   }
+  // Older checkpoints can occupy a new hut, fence or crate. Move only those
+  // occupants to the nearest clear patch, keeping riders with their machines.
+  function clearNewScenery(point: Point, radius: number) {
+    if (!world.districtWalls.some((wall) =>
+      abs(point.x - wall.x) < wall.halfWidth + radius &&
+      abs(point.z - wall.z) < wall.halfDepth + radius)) return
+    for (let distance = 0.5; distance <= 10; distance += 0.5) {
+      for (let i = 0; i < 16; i++) {
+        const angle = i * PI / 8
+        const x = point.x + distance * sin(angle), z = point.z + distance * cos(angle)
+        if (blocked(x, z, radius, ground(x, z)) || state.cars.some((ride) =>
+          ride !== point && dist(ride, { x, z }) < movement.parkedRadius + radius)) continue
+        point.x = x
+        point.z = z
+        return
+      }
+    }
+  }
+  for (const ride of state.cars) {
+    const { x, z } = ride
+    clearNewScenery(ride, movement.rideRadius)
+    if (ride === car() && (ride.x !== x || ride.z !== z)) {
+      state.x = ride.x
+      state.z = ride.z
+    }
+  }
+  if (!car()) clearNewScenery(state, movement.bodyRadius)
+  if (state.job?.looseTree) clearNewScenery(state.job.looseTree, movement.bodyRadius)
   const jax = companion(state, blocked)
   function toggleJax() {
     state.jaxFollowing = !state.jaxFollowing

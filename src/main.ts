@@ -1,3 +1,4 @@
+import { cheerColors, litLayers } from './cheer'
 import { snowAudio } from './sound'
 import '@fontsource/anton/latin-400.css'
 import '@fontsource/barlow/latin-600.css'
@@ -7,6 +8,7 @@ import {
   fresh,
   defaults,
   ops,
+  Mission,
   Upgrade,
   Weapon,
   holstered,
@@ -25,7 +27,7 @@ import { read, readSettings, settingsKey } from './saves'
 import { renderer } from './render'
 import { build } from './world'
 import {
-  createGame, type Defeat, type Game, avg, cheerLabel, locked, missionPay, raceTarget, raceTime, theft,
+  createGame, type Defeat, type Game, cheerLabel, locked, missionPay, raceTarget, raceTime, theft,
 } from './game'
 import { $, logo, key, icon, makeHUD, clock, boltBalance } from './ui'
 import { attachAtlas } from './atlas'
@@ -376,12 +378,14 @@ function sidebar() {
           ? 'A gift in the vault is worth a bolt. ' +
             key(state.settings.keys.Recall) +
             ' takes you back to the lodge.'
-          : avg(state) < 51
+          : state.cheer[2] < 51
             ? 'The square is looking delightfully bleak.'
             : state.job
               ? game.objective()
-              : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
-  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', cheerLabel(state))}${districts.map((name, index) => `<div class="meter">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
+              : state.history.includes(Mission.DownhillDash)
+                ? 'Watch the district lights fade at 75%, 50%, 25% and zero cheer.'
+                : 'The green run goes straight to town. Try Downhill Dash for a quick payday.'
+  return `<aside><h3>Frostfall Valley</h3><div class="screenStats">${clock(state)} · ${weatherNames[state.weather]}<br>Patrol units　${game.world.people.filter((person) => person.kind === 'Patrol' && person.mesh.isEnabled()).length}　 Heat ${Math.ceil(state.heat)}/${maxHeat}</div>${info('Global cheer', cheerLabel(state))}${districts.map((name, index) => `<div class="meter" style="--level:${cheerColors[litLayers(state.cheer[index])]}">${name}<span>${state.cheer[index]}%</span><div><i style="width:${state.cheer[index]}%"></i></div></div>`).join('')}<div class="advisor"><b>✦　PIP / Advisor</b><p>${tips}</p></div>${state.job ? button('abort', 'Abandon ' + ops[state.job.id].name) : ''}</aside>`
 }
 function historyPage() {
   return (

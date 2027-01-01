@@ -136,7 +136,17 @@ Only base pay changes. Each banked present still pays 1 bolt. Stockings and mitt
 
 ## Cheer
 
-Each district starts at 100% cheer. The Operations sidebar shows all six scores and their rounded average. If the average rounds to zero while a district still has cheer, the display reads **<1%**. Decorations switch off in stages at 75%, 50%, 25% and 0%. Fewer revelers gather in Starfall Square as its cheer falls. Every 16 points lost from the valley average adds one officer to the patrol target, up to 11 officers total.
+Talk to locals to hear how their neighborhood is faring. Each district starts at 100% cheer. The Operations sidebar shows all six scores and their rounded average. If the average rounds to zero while a district still has cheer, the display reads **<1%**. Decorations switch off in stages at 75%, 50%, 25% and 0%. Fewer revelers gather in Starfall Square as its cheer falls. Every 16 points lost from the valley average adds one officer to the patrol target, up to 11 officers total.
+
+| Cheer | Stage | Changes in Starfall Square |
+| --- | --- | --- |
+| 76–100% | Festive | All three market rows are open. The clock follows valley time. |
+| 51–75% | Dimming | The far stalls shutter and their shopkeeper leaves. |
+| 26–50% | Fading | Only the front row trades. More windows and strings of lights go dark. |
+| 1–25% | Last lights | All stalls are closed. The last lights on the Grand Fir stay on. |
+| 0% | Dark | The clock stops at midnight, the last lights go out and the square loses its revelers. |
+
+Raising cheer reverses these changes. The market drop-off, mission targets and shop services stay usable at every stage. Each district has its own lighting. Look for the crossed skis above the Frostpeak lodge, garden lanterns in Holly Heights, candy canes on Tinsel Row, striped chimneys at Parcel Point and fishing huts on Mirror Lake. There are 34 collectible presents across the valley.
 
 - Taking a present or destroying a snowman on foot costs the district 6 points. Disabling a light relay costs 19.
 - Running over a snowman counts as vandalism, even if your snowmobile is coasting after you jump off. The first hit costs the district 6 points and starts a **five-minute cooldown shared across all snowmen**. Further hits still draw the patrol and count toward Grumpy Neighbor without extending the cooldown. Each crushed snowman rebuilds after five minutes of play. Checkpoints preserve both timers.
@@ -145,7 +155,7 @@ Each district starts at 100% cheer. The Operations sidebar shows all six scores 
 
 ## Verification
 
-With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `npm test`. The scripts use disposable Playwright browser contexts. The simulation test steps the real game without drawing, checks the trip to HQ, plays the full beginner descent and places the player near other objectives to test their transitions. It also checks skiing and snowmobiling at 30, 60 and 144 Hz, cargo, braking, ramp jumps, landings and camera orientation through steep turns. It also tests damage, sightlines, wanted levels, weapon changes and collisions. The UI test drives the rendered game, checks mouse fire, engine response and the audio mix, switches equipment, changes preferences, starts a job and restores a checkpoint. `npm run views` captures additional locations using temporary save positions. Screenshots are ignored by Git.
+With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `npm test`. The scripts use disposable Playwright browser contexts. The simulation test steps the real game without drawing, checks the trip to HQ, plays the full beginner descent and places the player near other objectives to test their transitions. It also checks skiing and snowmobiling at 30, 60 and 144 Hz, cargo, braking, ramp jumps, landings and camera orientation through steep turns. It also tests damage, sightlines, wanted levels, weapon changes and collisions. The UI test drives the rendered game, checks mouse fire, engine response and the audio mix, switches equipment, changes preferences, starts a job and restores a checkpoint. `npm run views` captures additional locations using temporary save positions. Use `npm run views -- --districts` to compare the same square at full, half and zero cheer and visit the other five districts. Screenshots are ignored by Git.
 
 ## Code guide
 
@@ -154,6 +164,7 @@ With Vite running at `http://127.0.0.1:5173` and Google Chrome installed, run `n
 - `src/objectives.ts` resolves the current objective and waypoint targets for each mission.
 - `src/parkSession.ts` tracks freestyle tricks from takeoff to landing and builds the park checklist.
 - `src/world.ts` builds the valley in stages using one seeded random stream. The build order determines the scenery and NPC spawn points. Couriers and officers have explicit IDs for saved mission targets. Keep those IDs when moving or reordering spawns. The `phase` and `groupIndex` fields control animation, behavior and population changes.
+- `src/cheer.ts` sets the shared cheer thresholds, Operations meter colors and local dialogue. `src/districts.ts` builds district landmarks without advancing the world’s random stream.
 - `src/agents.ts` handles NPC visibility, movement and animation. `src/collision.ts` indexes static obstacles for movement and projectile checks.
 - `src/shaders/` contains the GLSL that Vite bundles through `?raw` imports. The scene and shadow map share `shadowProjection.glsl` through Babylon’s `#include<valleyShadowProjection>`. `src/snowfall.ts` controls the flake count, wind and indoor boundaries.
 - `src/render.ts` sets up the renderer and builds meshes with `src/models.ts` and `src/town.ts`. `src/shadows.ts` projects nearby scenery and moving objects onto a filtered shadow map. Its resolution follows the graphics quality setting. `src/sceneModels.ts` updates first-person equipment, vehicles, lifts, race gates and scenery as the player moves and completes objectives.

@@ -13,6 +13,7 @@ import {
   dist,
   run,
 } from './valley'
+import { litLayers } from './cheer'
 import { type Agent, population } from './world'
 import type { Patrol } from './patrol'
 
@@ -60,6 +61,7 @@ export function updatePopulation(people: Agent[], state: Save, tier: number, che
     population.patrols,
     staffing.base + tier + Math.floor((100 - cheer) / staffing.cheerPerOfficer),
   )
+  const marketLights = litLayers(state.cheer[staffing.squareDistrict])
   const activeRevelers = state.cheer[staffing.squareDistrict] * (population.revelers / 100)
   for (const agent of people) {
     const { kind, groupIndex, mesh } = agent
@@ -76,6 +78,7 @@ export function updatePopulation(people: Agent[], state: Save, tier: number, che
         groupIndex < activeCount ||
         state.job?.id === Mission.Snowball ||
         (mesh.isEnabled() && dist(state, agent) < staffing.keepNearby)) &&
+      (kind !== 'Shopkeeper' || marketLights > Math.floor(groupIndex / 2) + 1) &&
       (kind !== 'Reveler' || groupIndex < activeRevelers)
     mesh.setEnabled(enabled)
   }

@@ -310,6 +310,34 @@ async function checkSleighbucks() {
   assert.equal(await page.locator('[data-do=home]').isEnabled(), true)
 }
 
+async function checkDistrictSave() {
+  const lake = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  lake.on('pageerror', (error) => errors.push(error.stack))
+  await lake.goto('http://127.0.0.1:5173/')
+  await lake.evaluate(async () => {
+    const { fresh } = await import('/src/valley.ts')
+    const { writeProgress } = await import('/src/saves.ts')
+    // Earlier saves could park and stand on the ice where huts now sit.
+    const state = Object.assign(fresh(), { x: -162, z: 136, cheer: [90, 50, 0, 100, 22, 75] })
+    Object.assign(state.cars[0], { x: -142, z: 130, load: 2 })
+    writeProgress(state)
+  })
+  await lake.reload()
+  await lake.click('.primary')
+  await lake.locator('#loc').filter({ hasText: /^Mirror Lake · \d{2}:\d{2}$/i }).waitFor()
+  assert.equal(await lake.locator('#radar [role="status"]').count(), 0)
+  const save = await lake.evaluate(async () => (await import('/src/saves.ts')).read())
+  assert.ok(Math.abs(save.x + 162) > 3.3 || Math.abs(save.z - 136) > 2.75)
+  assert.ok(Math.abs(save.cars[0].x + 142) > 3.56 || Math.abs(save.cars[0].z - 130) > 3)
+  assert.equal(save.cars[0].load, 2)
+  await lake.keyboard.press('m')
+  await lake.waitForSelector('#atlas')
+  assert.match(await lake.locator('.meter').filter({ hasText: 'Mirror Lake' }).innerText(), /75%/)
+  await lake.screenshot({ path: 'test-district-map.png' })
+  await lake.close()
+  console.log('Passed old lake saves, parked cargo and district HUD')
+}
+
 async function checkSkiRack() {
   const park = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   park.on('pageerror', (error) => errors.push(error.stack))
@@ -726,6 +754,7 @@ try {
   await checkNorthStar()
   await checkVictoryAndWorkshop()
   await checkTreeHeist()
+  await checkDistrictSave()
   await checkSkiRack()
   await checkDefeat('Busted')
   await checkDefeat('Wasted')

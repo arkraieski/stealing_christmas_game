@@ -27,6 +27,18 @@ const views = [
   { name: 'peak', x: 0, z: -305, yaw: 0, pitch: 0.22 },
 ]
 
+const square = { x: -6, z: -9, yaw: 0.38, pitch: -0.21, weather: 1 }
+const districtViews = [
+  { name: 'festive', ...square },
+  { name: 'fading', ...square, cheer: [100, 100, 50, 100, 100, 100] },
+  { name: 'blackout', ...square, cheer: [0, 0, 0, 0, 0, 0], christmasStolen: true },
+  { name: 'heights', x: -94, z: -1, yaw: 0, pitch: -0.2 },
+  { name: 'huts', x: -153, z: 109, yaw: 0.03, pitch: -0.07 },
+  { name: 'wrap-mall', x: 45, z: 67, yaw: 0.17, pitch: -0.2 },
+  { name: 'depot', x: 143, z: -11, yaw: 0.05, pitch: -0.3 },
+  { name: 'summit', x: 0, z: -305, yaw: 0, pitch: 0.225 },
+]
+
 async function captureView({ name, ...pose }) {
   await page.evaluate(async (pose) => {
     const { fresh, holstered } = await import('/src/valley.ts')
@@ -47,7 +59,7 @@ async function captureView({ name, ...pose }) {
 try {
   await page.goto(gameUrl)
   await page.waitForSelector('nav')
-  for (const view of views) await captureView(view)
+  for (const view of process.argv.includes('--districts') ? districtViews : views) await captureView(view)
 } finally {
   await browser.close()
 }

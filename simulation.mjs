@@ -112,7 +112,54 @@ try {
     checkSavedTargets()
     checkReplayPayouts()
     checkSnowfall()
+    checkDistrictCheer()
     return { failedMissions, completedDescent }
+
+    function checkDistrictCheer() {
+      stageQuietTown()
+      for (const keeper of targets) keeper.down = 0
+      const enabled = (meshes) => meshes.filter((mesh) => mesh.isEnabled()).length
+      for (const [amount, layers, closed, keepers] of [
+        [100, 4, 0, 5], [76, 4, 0, 5], [75, 3, 1, 4], [50, 2, 2, 2],
+        [25, 1, 3, 0], [1, 1, 3, 0], [0, 0, 3, 0], [80, 4, 0, 5],
+      ]) {
+        player.cheer[2] = amount
+        tick()
+        if (enabled(world.decor[2]) !== layers || enabled(world.bulbs[2]) !== layers ||
+            enabled(world.shutters) !== closed || enabled(targets.map((agent) => agent.mesh)) !== keepers)
+          throw Error('Wrong market state at ' + amount)
+        if (world.topper.isEnabled() !== !!amount || world.starGlow.isEnabled() !== !!amount ||
+            !!world.clock.hour.rotation.z !== !!amount)
+          throw Error('Wrong star or clock state at ' + amount)
+        if (world.decor.some((group, area) => area !== 2 && enabled(group) !== 4))
+          throw Error('Local blackout affected another district')
+      }
+      player.cheer.fill(0)
+      player.christmasStolen = true
+      player.found.push('star')
+      tick()
+      if (enabled(world.decor.flat()) || enabled(world.bulbs.flat()) || !world.coal.isEnabled())
+        throw Error('Incorrect valley blackout')
+      game.start(Mission.LostAndFound)
+      for (const id of ['sock5', 'market']) {
+        const goal = game.goals()[0]
+        if (goal.id !== id) throw Error('Lost and Found target missing')
+        Object.assign(player, { x: goal.x, z: goal.z })
+        tick()
+        press('KeyE')
+        tick()
+      }
+      if (!world.topper.isEnabled() || world.coal.isEnabled() ||
+          world.decor.some((group) => enabled(group) !== 1) || player.cheer.some((value) => value !== 20))
+        throw Error('Restoring cheer did not relight each district')
+      for (const item of world.things.filter((thing) => thing.kind === 'gift')) {
+        if (world.walls.some((wall) =>
+          Math.abs(wall.x - item.x) < wall.halfWidth + 0.45 &&
+          Math.abs(wall.z - item.z) < wall.halfDepth + 0.45))
+          throw Error('Inaccessible gift ' + item.id)
+      }
+      console.log('Passed local lighting, market closures, blackout, restoration and parcel clearance')
+    }
 
     function checkSnowfall() {
       stageQuietTown()

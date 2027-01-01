@@ -95,6 +95,7 @@ function wreath(geometry: Geo, x: number, y: number, z: number, radius: number) 
 
 export function frontage(
   geometry: Geo,
+  lights: Geo,
   halo: Geo,
   x: number,
   y: number,
@@ -128,7 +129,7 @@ export function frontage(
       0.3,
     )
     const windowX = x + side * buildingWidth * 0.315
-    if (shop) {
+    if (shop && shop !== 'toys') {
       const width = 0.42
       for (let index = -4; index <= 4; index++) {
         const center = windowX + index * width,
@@ -163,7 +164,7 @@ export function frontage(
           index % 2 ? red : gold,
           0.94,
         )
-    } else {
+    } else if (!shop) {
       for (const side of [-1, 1]) {
         const shutterX = windowX + side * 1.44
         geometry.box(shutterX, y + 1.83, front - 0.22, 0.56, 1.77, 0.11, spruce, 0.44)
@@ -173,7 +174,7 @@ export function frontage(
     }
     const post = x + side * (shop ? 2.22 : 1.3)
     geometry.box(post, y + 2.52, front - 0.32, 0.33, 0.7, 0.38, dark)
-    geometry.box(post, y + 2.52, front - 0.35, 0.27, 0.49, 0.39, 0xffd680, 1)
+    lights.box(post, y + 2.52, front - 0.35, 0.27, 0.49, 0.39, 0xffd680, 1)
     geometry.cone(post, y + 2.86, front - 0.32, 0.32, 0.24, dark, 0, 4)
     halo.glow(post, y + 2.5, front - 0.59, 1.45, gold)
     // The back of each block is visible from the next street.
@@ -181,15 +182,15 @@ export function frontage(
     for (let floor = 0; floor < Math.floor(height / 3); floor++) {
       const windowY = y + 1.8 + floor * 3
       geometry.box(windowX, windowY, rear, 2.17, 1.94, 0.14, wood)
-      geometry.box(windowX, windowY, rear + 0.08, 1.86, 1.61, 0.08, 0xffbb58, 0.86)
+      lights.box(windowX, windowY, rear + 0.08, 1.86, 1.61, 0.08, 0xffbb58, 0.86)
       geometry.box(windowX, windowY, rear + 0.14, 0.12, 1.7, 0.08, wood)
       geometry.box(windowX, windowY, rear + 0.14, 1.91, 0.11, 0.08, wood)
       geometry.box(windowX, windowY - 0.94, rear + 0.16, 2.35, 0.17, 0.42, snow)
     }
   }
   if (shop) {
-    wreath(geometry, x, crest, front - 0.18, radius)
-    star(geometry, x, crest, front - 0.32, radius * 0.59)
+    wreath(lights, x, crest, front - 0.18, radius)
+    star(lights, x, crest, front - 0.32, radius * 0.59)
     // A warm timber display at the far end of each shop.
     const back = z + depth / 2 - 0.27
     geometry.box(x, y + 2.45, back, 5.7, 4.9, 0.16, wood, 0.52)
@@ -198,8 +199,8 @@ export function frontage(
     for (const side of [-1, 1]) pine(geometry, x + side * 3.64, y + 0.14, back - 0.76, 3.5)
   } else {
     geometry.box(x, crest, front - 0.11, 0.2, buildingWidth * 0.186, 0.2, 0x9f603f, 0.33)
-    if (x < 0) wreath(geometry, x, crest, front - 0.26, radius * 0.83)
-    else star(geometry, x, crest, front - 0.26, radius * 0.79)
+    if (x < 0) wreath(lights, x, crest, front - 0.26, radius * 0.83)
+    else star(lights, x, crest, front - 0.26, radius * 0.79)
     geometry.box(x, y + 3.23, front - 0.44, 2.1, 0.2, 1.06, wood)
     geometry.box(x, y + 3.37, front - 0.44, 2.19, 0.15, 1.12, snow)
   }
@@ -282,17 +283,18 @@ export function square(geometry: Geo, halo: Geo, festive: Geo[], shine: Geo[], o
       for (let index = 0; index < 9; index++)
         geometry.cone(poleX, 0.74 + index * 0.58, poleZ, 0.152, 0.24, snow, 0.152, 8)
       geometry.cone(poleX, 5.66, poleZ, 0.48, 0.22, dark, 0.35, 6)
-      geometry.cone(poleX, 5.88, poleZ, 0.34, 0.76, 0xffda79, 0.49, 6, 1)
+      geometry.cone(poleX, 5.88, poleZ, 0.32, 0.76, dark, 0.47, 6)
+      festive[0].cone(poleX, 5.88, poleZ, 0.34, 0.76, 0xffda79, 0.49, 6, 1)
       geometry.cone(poleX, 6.64, poleZ, 0.63, 0.49, dark, 0, 6)
       geometry.cone(poleX, 6.76, poleZ, 0.57, 0.49, snow, 0, 6)
-      halo.glow(poleX, 6.24, poleZ, 3, gold)
+      shine[0].glow(poleX, 6.24, poleZ, 3, gold)
       obstacle(poleX, poleZ, 0.39, 0.39, 6.6)
       geometry.box(poleX + side * 1.02, 5.48, poleZ, 2.12, 0.13, 0.11, gold, 0.6)
       geometry.box(poleX + side * 1.05, 4.02, poleZ, 1.47, 2.77, 0.09, red, 0.53)
       for (const face of [-1, 1]) {
         const flagX = poleX + side * 1.05,
           flagZ = poleZ + face * 0.063
-        star(geometry, flagX, 4.13, flagZ, 0.58)
+        star(festive[1], flagX, 4.13, flagZ, 0.58)
         for (const edge of [-1, 1])
           geometry.box(flagX, 4.02 + edge * 1.18, flagZ, 1.46, 0.08, 0.019, gold, 0.78)
       }
@@ -310,7 +312,7 @@ export function square(geometry: Geo, halo: Geo, festive: Geo[], shine: Geo[], o
       festive[(index + 12) % 4].ball(x, y - 0.116, z, 0.104, index % 2 ? gold : 0xffedbc, 1.6)
       shine[(index + 12) % 4].glow(x, y - 0.116, z, 0.84, gold)
     }
-    star(geometry, 0, 3.85, z, 0.56)
+    star(festive[0], 0, 3.85, z, 0.56)
   }
   // Paired snow edges and foot crossings distinguish the pedestrian centre.
   for (const x of [-25, 26, 72, -67]) {

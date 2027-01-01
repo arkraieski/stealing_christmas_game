@@ -2,6 +2,8 @@ import { Geo, Mesh, wood, red, dark, snow, gold, lights, type VertexPosition } f
 import { pine, gift, star, person } from './models'
 import { frontage, square, livingRoom } from './town'
 import { cottage, townHouseDepth } from './treeHeist'
+import { buildDistricts } from './districts'
+import { lightLayers as decorationLayers } from './cheer'
 import { gradient } from './ski'
 import { buildParkRail } from './parkModel'
 import {
@@ -54,7 +56,6 @@ export type Agent = Point & {
   groupIndex: number
 }
 const worldSeed = 557
-const decorationLayers = 4
 const tileSize = 100
 const peakCount = 58
 // These IDs are saved in mission progress. Keep them when moving or reordering spawns.
@@ -155,9 +156,8 @@ function createSite() {
       Array.from({ length: decorationLayers }, () => new Geo()),
     ),
     shine = festive.map((prop) => prop.map(() => new Geo()))
-  function stringLights(start: VertexPosition, end: VertexPosition, count: number, sag: number) {
-    const id = district(start[0], start[2]),
-      layer = Math.floor(random() * decorationLayers),
+  function stringLights(start: VertexPosition, end: VertexPosition, count: number, sag: number, id = district(start[0], start[2])) {
+    const layer = Math.floor(random() * decorationLayers),
       cable = festive[id][layer],
       glow = shine[id][layer]
     let last = start
@@ -190,7 +190,7 @@ function createSite() {
     stringLights,
   }
 }
-type Site = ReturnType<typeof createSite>
+export type Site = ReturnType<typeof createSite>
 
 function buildTerrain(site: Site) {
   const { random } = site
@@ -365,7 +365,11 @@ function house(
     open = residential || !!label,
     roof = width * 0.23
   buildings.push({ x, z, width, depth, height, open })
-  frontage(geometry, halo, x, y, z, width, depth, height, label)
+  const area = district(x, z)
+  const circuit = (offset: number) => (Math.abs(x + z * 3) + offset) % decorationLayers
+  const lamps = site.festive[area], glows = site.shine[area]
+  const porch = circuit(0)
+  frontage(geometry, lamps[porch], glows[porch], x, y, z, width, depth, height, label)
   const wall = (wallX: number, wallZ: number, wallWidth: number, wallDepth: number, color: number) => {
     geometry.box(wallX, y + height * 0.5, wallZ, wallWidth, height, wallDepth, color, open ? 0.31 : 0)
     if (open) obstacle(wallX, wallZ, wallWidth, wallDepth, height)
@@ -380,7 +384,7 @@ function house(
     for (let level = 0; level < Math.floor(height / 3) - 1; level++) {
       const mid = y + 4.92 + level * 3
       geometry.box(x, mid, front - 0.21, 2.26, 1.54, 0.14, wood)
-      geometry.box(x, mid, front - 0.3, 2.01, 1.32, 0.08, 0xffcc74, 0.88)
+      lamps[circuit(level)].box(x, mid, front - 0.3, 2.01, 1.32, 0.08, 0xffcc74, 0.88)
       for (let divider = -1; divider <= 1; divider++)
         geometry.box(x + divider * 0.52, mid, front - 0.38, 0.076, 1.44, 0.09, wood)
       geometry.box(x, mid - 0.76, front - 0.29, 2.47, 0.13, 0.47, snow)
@@ -431,7 +435,7 @@ function house(
     wall(x, z, width, depth, color)
     obstacle(x, z, width, depth, height)
     geometry.box(x, y + 1.55, front - 0.07, 1.72, 3.1, 0.18, wood)
-    geometry.box(x, y + 2, front - 0.18, 0.99, 0.96, 0.12, 0xffce6b, 1)
+    lamps[porch].box(x, y + 2, front - 0.18, 0.99, 0.96, 0.12, 0xffce6b, 1)
   }
   function addWindows(side: number) {
     for (let row = 0; row < Math.floor(height / 3); row++) {
@@ -439,8 +443,8 @@ function house(
       for (const frontFacing of [true, false]) {
         let windowX = frontFacing ? x + side * width * 0.315 : x + side * (width / 2 + 0.21),
           windowZ = frontFacing ? front - 0.22 : z
-        const pane = (width: number, height: number, depth: number, color: number, emission = 0) =>
-          geometry.box(
+        const pane = (width: number, height: number, depth: number, color: number, emission = 0, target = geometry) =>
+          target.box(
             windowX,
             windowY,
             windowZ,
@@ -450,11 +454,12 @@ function house(
             color,
             emission,
           )
-        pane(2.24, 2.03, 0.136, wood)
-        pane(1.91, 1.72, 0.155, random() < 0.5 ? 0xffb249 : 0xffdc76, 1)
-        pane(0.102, 1.8, 0.185, wood)
-        pane(2, 0.1, 0.185, wood)
-        halo.glow(windowX, windowY, windowZ, 2.6, 0xff9339)
+        pane(2.24, 2.03, 0.136, 0x304262)
+        const layer = circuit(row + (side > 0 ? 2 : 0) + (frontFacing ? 0 : 1))
+        pane(1.91, 1.72, 0.17, random() < 0.5 ? 0xffb249 : 0xffdc76, 1, lamps[layer])
+        pane(0.102, 1.8, 0.21, wood)
+        pane(2, 0.1, 0.21, wood)
+        glows[layer].glow(windowX, windowY, windowZ, 2.6, 0xff9339)
         geometry.box(
           windowX,
           windowY - 1,
@@ -497,7 +502,7 @@ function house(
     addWindows(side)
     const eaveX = x + side * (width / 2 + 0.55)
     const eaveAnchor = lightBracket(geometry, [eaveX, y + height - 0.18, cableZ], roofEdgeZ)
-    stringLights(peakAnchor, eaveAnchor, Math.ceil(width / 1.45), 0.14)
+    stringLights(peakAnchor, eaveAnchor, Math.ceil(width / 1.45), 0.14, area)
   }
   geometry.box(x + width * 0.26, y + height + roof, z + 1, 1, 2.95, 1, wood)
   geometry.box(x + width * 0.26, y + height + roof + 1.5, z + 1, 1.29, 0.22, 1.29, snow)
@@ -652,6 +657,12 @@ function buildSleighbucksCounter({ place, geometry, obstacle }: Site) {
 
 function buildVillage(site: Site) {
   const { random, geometry, obstacle } = site
+  const palettes = [
+    [], [0xb35537, 0x803939, 0xdfa75b, 0x327065, 0xa65440],
+    [0xad4d43, 0x3b7796, 0xe29852, 0x7b5683, 0x368476],
+    [0x99435e, 0x75428c, 0x9a356e, 0x4163a2, 0x227e83],
+    [0x385473, 0x346979, 0x366584, 0x51647b, 0xa9593a],
+  ]
   for (let x of [-145, -94, -47, 0, 50, 95, 146]) {
     for (let z of [-18, 24, 60, 101, 143]) {
       if (
@@ -682,7 +693,7 @@ function buildVillage(site: Site) {
         townHouseDepth,
         5 + Math.floor(random() * 3) * 3,
         sign,
-        [0xad4d43, 0x3b7796, 0xe29852, 0x7b5683, 0x368476][Math.floor(random() * 5)],
+        palettes[district(x, z)][Math.floor(random() * 5)],
       )
     }
   }
@@ -698,8 +709,10 @@ function buildVillage(site: Site) {
 }
 
 function buildMarketAndLamps(site: Site) {
-  const { geometry, halo, obstacle, stringLights } = site
+  const { geometry, obstacle, stringLights } = site
+  const shutters = Array.from({ length: 3 }, () => new Geo())
   for (let index = 0; index < 6; index++) {
+    const row = Math.floor(index / 2)
     let x = -47 + (index % 2 ? 10 : -10),
       z = 21 + Math.floor(index / 2) * 20
     geometry.box(x, 1, z, 9, 2, 4, wood)
@@ -711,21 +724,30 @@ function buildMarketAndLamps(site: Site) {
         geometry.box(x + layer * 1.26, 1, z + side * 2.086, 0.1, 1.55, 0.08, wood)
       geometry.box(x, 1.85, z + side * 2.06, 9.25, 0.17, 0.34, 0xc68753, 0.42)
       for (let layer = -1; layer <= 1; layer++)
-        star(geometry, x + layer * 2.52 + 0.63, 1, z + side * 2.16, 0.34)
+        star(site.festive[2][row + 1], x + layer * 2.52 + 0.63, 1, z + side * 2.16, 0.34)
     }
     for (let layer = -4; layer <= 4; layer++) {
       geometry.box(x + layer, 3.8, z, 1, 0.45, 5, layer % 2 ? snow : stripe)
-      gift(geometry, x + layer, 2, z, 0.67, lights[(layer + 6) % 6])
+      gift(site.festive[2][row + 1], x + layer, 2, z, 0.67, lights[(layer + 6) % 6])
+    }
+    for (const side of [-1, 1]) {
+      const screen = shutters[row], front = z + side * 2
+      for (let slat = 0; slat < 6; slat++)
+        screen.box(x, 2.15 + slat * 0.29, front, 8, 0.28, 0.17, 0x53637a)
+      screen.box(x, 2.17, front + side * 0.11, 8, 0.14, 0.1, dark)
     }
     for (let side of [-1, 1]) geometry.box(x + side * 4, 2, z, 0.25, 4, 0.25, wood)
     stringLights([x - 4, 3.62, z - 2.5], [x + 4, 3.62, z - 2.5], 10, 0.2)
   }
   function streetLamp(x: number, z: number): VertexPosition {
+    const area = district(x, z)
+    const layer = Math.abs(x + z) % decorationLayers
     const lanternY = 5
     geometry.cone(x, 0, z, 0.19, lanternY, dark, 0.103)
-    geometry.box(x, lanternY, z, 0.61, 1, 0.61, 0xffc85c, 1)
+    geometry.box(x, lanternY, z, 0.58, 0.96, 0.58, dark)
+    site.festive[area][layer].box(x, lanternY, z, 0.61, 1, 0.61, 0xffc85c, 1)
     geometry.cone(x, lanternY + 0.5, z, 0.77, 0.61, dark)
-    halo.glow(x, lanternY, z, 3.2, gold)
+    site.shine[area][layer].glow(x, lanternY, z, 3.2, gold)
     return [x, lanternY + 0.34, z]
   }
 
@@ -735,6 +757,7 @@ function buildMarketAndLamps(site: Site) {
   for (const x of [-30, -18, 19, 31]) streetLamp(x, 41)
   for (const [west, east] of [[-18, 19], [31, 66]])
     for (const z of litRows) stringLights(streetLamp(west, z), streetLamp(east, z), 30, 1.6)
+  return shutters.map((shutter) => shutter.mesh('market shutters'))
 }
 
 function buildSquare(site: Site) {
@@ -943,6 +966,16 @@ function placeCollectibles(site: Site) {
     [31, -37],
     [-77, 75],
     [147, 18],
+    // Append only. Mission targets and save slots refer to the original indices.
+    [-44, 91],
+    [7, 90],
+    [57, 132],
+    [-163, 130],
+    [-141, 124],
+    [-143, 145],
+    [-149, 13],
+    [-98, -29],
+    [-26, -313],
   ].entries()) {
     const prop = new Geo()
     gift(prop, 0, 0, 0, 1.18, [red, 0x318dd4, 0xaa40b2, 0x22b46a][index % 4])
@@ -1041,12 +1074,15 @@ export function build() {
   placeFacilities(site)
   buildVillage(site)
   buildSleighbucksCounter(site)
-  buildMarketAndLamps(site)
+  const shutters = buildMarketAndLamps(site)
   const { topper, coal, starGlow } = buildSquare(site)
   const chairs = buildChairlift(site)
   const gate = buildTrails(site)
   placeMissionProps(site)
   placeCollectibles(site)
+  const originalWallCount = walls.length
+  const clock = buildDistricts(site)
+  const districtWalls = walls.slice(originalWallCount)
   const { decor, bulbs } = finishVillage(site)
   const people = populate(site.random)
   const { vault, trophies, annex } = buildVault()
@@ -1057,6 +1093,9 @@ export function build() {
     people,
     decor,
     bulbs,
+    clock,
+    districtWalls,
+    shutters,
     chairs,
     topper,
     coal,

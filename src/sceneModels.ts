@@ -19,6 +19,7 @@ import {
 import { Geo, gold, type Mesh, type renderer } from './render'
 import type { Goal } from './objectives'
 import type { World } from './world'
+import { litLayers } from './cheer'
 import { createSnowfall } from './snowfall'
 import type { Snowmobile } from './snowmobile'
 import type { Weapons } from './weapons'
@@ -39,7 +40,6 @@ type Pose = {
   railGrade?: number
 }
 const ringShape = { segments: 16, radius: 5, centerHeight: 3, thickness: 0.135 }
-const cheerPerLayer = 25
 const handMotion = {
   referenceScale: 0.8,
   zoomShift: 0.14,
@@ -129,14 +129,17 @@ export function createSceneModels(
     for (const thing of things) thing.mesh?.setEnabled(!has(thing.id))
     world.decor.forEach((group, districtIndex) =>
       group.forEach((mesh, layer) => {
-        const lit = state.cheer[districtIndex] > layer * cheerPerLayer
+        const lit = layer < litLayers(state.cheer[districtIndex])
         mesh.setEnabled(lit)
         world.bulbs[districtIndex][layer].setEnabled(lit)
       }),
     )
-    world.topper.setEnabled(!has('star'))
+    const square = litLayers(state.cheer[2])
+    world.shutters.forEach((mesh, row) => mesh.setEnabled(square <= row + 1))
+    const litStar = square > 0 && !has('star')
+    world.topper.setEnabled(litStar)
     world.coal.setEnabled(has('star'))
-    world.starGlow.setEnabled(!has('star'))
+    world.starGlow.setEnabled(litStar)
     world.gate.setEnabled(!hasUpgrade(Upgrade.GhostRun))
     world.trophies.forEach((mesh, index) => mesh.setEnabled(state.history.includes(index)))
     world.vault.forEach((mesh, index) => mesh.setEnabled(index < state.stored))
@@ -216,6 +219,9 @@ export function createSceneModels(
     sleds: readonly PatrolSled[],
   ) {
     updateSnowfall(state, camera.position)
+    const hour = state.cheer[2] ? state.hour : 0
+    world.clock.hour.rotation.z = -hour * PI / 6
+    world.clock.minute.rotation.z = -hour * 2 * PI
     patrolVehicles.forEach(({ vehicle, rider, lamps }, index) => {
       const sled = sleds[index]
       vehicle.setEnabled(!!sled)
