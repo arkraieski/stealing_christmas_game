@@ -40,7 +40,7 @@ export const valleyLimits = { halfWidth: 214, north: -345, south: 190 }
 export const mountain = { baseZ: -45, length: 260, rise: 118, summitZ: -300, transition: 12 }
 const slopeFraction = (z: number) => clamp((mountain.baseZ - z) / mountain.length)
 export const road = { startZ: -38, endZ: 169, halfLength: 180, width: 10, lakeClearance: 1.08 }
-const ramp = { approach: 8, drop: 2, height: 2.4, halfWidth: 7, edge: 2 }
+export const ramp = { approach: 8, drop: 2, height: 2.4, halfWidth: 7, edge: 2 }
 const valleyRim = { halfWidth: 197, south: 173, north: -348, exponent: 1.28, scale: 0.103 }
 export const home = { x: 0, z: -316 }
 export function district(x: number, z: number) {

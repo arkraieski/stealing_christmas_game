@@ -101,6 +101,23 @@ export class Geo {
     for (const vertex of [first, second, third, fourth]) this.point(vertex, color, emission, shade)
     this.indexQuad(firstIndex)
   }
+  grid(
+    steps: number,
+    shade: number,
+    sample: (u: number, v: number) => { position: VertexPosition; color: number },
+  ) {
+    const stride = steps + 1
+    for (let j = 0; j <= steps; j++)
+      for (let i = 0; i <= steps; i++) {
+        const { position, color } = sample(i / steps, j / steps)
+        const index = this.vertexCount
+        this.point(position, color, 0, shade)
+        if (i && j) {
+          const start = index - stride - 1
+          this.indices.push(start, start + 1, index, start, index, index - 1)
+        }
+      }
+  }
   box(
     x: number,
     y: number,

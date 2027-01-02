@@ -5,7 +5,7 @@ import { cottage, townHouseDepth } from './treeHeist'
 import { buildDistricts } from './districts'
 import { lightLayers as decorationLayers } from './cheer'
 import { gradient } from './ski'
-import { buildParkRail } from './parkModel'
+import { buildJumpSnow, buildParkRail } from './parkModel'
 import { buildTrailSign } from './trailSign'
 import {
   abs,
@@ -222,6 +222,7 @@ function buildTerrain(site: Site) {
           )
           let color =
             z < -44 && [0, 1, 2, 3].some((index) => abs(run(index, z) - x) < 9) ? 0xf2fbff : 0xd4e9ff
+          if (buildJumpSnow(tile, x, z, spacing, color, shade)) continue
           tile.tri(nearLeft, nearRight, farRight, color, 0, shade)
           tile.tri(nearLeft, farRight, farLeft, color, 0, shade * 0.986)
         }

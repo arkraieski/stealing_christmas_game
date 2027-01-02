@@ -1,5 +1,5 @@
 import { type Geo, type VertexPosition, dark, snow, gold, red } from './render'
-import { ground, kicker, parkOrange, parkPoint } from './valley'
+import { abs, clamp, ground, jumps, kicker, parkPoint, parkPosition, ramp, run, sin } from './valley'
 import { rail, railSurface } from './parkRail'
 
 const steel = 0xacd5eb
@@ -15,27 +15,62 @@ function onDeck(along: number, across: number, height = 0): VertexPosition {
   return [x, railSurface(along).y + height, z]
 }
 
-function buildKicker(geometry: Geo) {
-  // Sample the lip and shoulders explicitly. The surrounding snow tiles are
-  // coarser than the drop, and their grid runs diagonally across this jump.
-  const { halfWidth, shoulder, approach, drop } = kicker
-  const edge = halfWidth + shoulder
-  const widths = [-edge, -halfWidth, -1, 0, 1, halfWidth, edge]
-  const rows = [-approach, -approach * 0.75, -approach / 2, -approach / 4, -0.21, 0, drop]
-  for (let row = 1; row < rows.length; row++) {
-    const from = rows[row - 1]
-    const to = rows[row]
-    for (let column = 1; column < widths.length; column++) {
-      const left = widths[column - 1]
-      const right = widths[column]
-      const onShoulder = left === -edge || right === edge
-      const color = to === 0 ? parkOrange : onShoulder || to === drop ? 0x9fc3ec : snow
-      geometry.quad(onSnow(from, left), onSnow(from, right), onSnow(to, right), onSnow(to, left), color)
-    }
-    if (to <= 0)
-      for (const side of [-1, 1])
-        geometry.line(onSnow(from, side * halfWidth), onSnow(to, side * halfWidth), 0.048, parkOrange, 0.45)
-  }
+// Only refine the snow around takeoffs. The regular two-metre grid misses
+// some lips entirely, and the rail kicker cuts diagonally across its cells.
+const jumpPatches = [
+  {
+    ...parkPoint(-kicker.approach / 2),
+    radius: kicker.approach + kicker.shoulder,
+    approach: kicker.approach,
+    halfWidth: kicker.halfWidth,
+    local: parkPosition,
+  },
+  ...jumps.map((lip) => ({
+    x: run(1, lip - ramp.approach / 2),
+    z: lip - ramp.approach / 2,
+    radius: ramp.halfWidth + ramp.approach / 2,
+    approach: ramp.approach,
+    halfWidth: ramp.halfWidth - ramp.edge,
+    local: (x: number, z: number) => ({ along: z - lip, across: x - run(1, z) }),
+  })),
+]
+
+function dye(color: number, amount: number) {
+  const mix = (from: number, to: number) => Math.round(from + (to - from) * amount)
+  return (mix(color >> 16, 0) << 16) | (mix((color >> 8) & 255, 95) << 8) | mix(color & 255, 245)
+}
+
+export function buildJumpSnow(
+  tile: Geo, x: number, z: number, spacing: number, snowColor: number, shade: number,
+) {
+  const cx = x + spacing / 2, cz = z + spacing / 2
+  const patch = jumpPatches.find(p => abs(cz - p.z) <= p.radius && abs(cx - p.x) <= p.radius)
+  if (!patch) return false
+
+  const { local, approach, halfWidth, radius } = patch
+  tile.grid(10, shade, (u, v) => {
+    const px = x + spacing * u, pz = z + spacing * v
+    let y = ground(px, pz)
+    // Match the straight edges of adjoining coarse terrain cells.
+    if (abs(cx + (2 * u - 1) * spacing - patch.x) > radius && (u === 0 || u === 1))
+      y = ground(px, z) * (1 - v) + ground(px, z + spacing) * v
+    if (abs(cz + (2 * v - 1) * spacing - patch.z) > radius && (v === 0 || v === 1))
+      y = ground(x, pz) * (1 - u) + ground(x + spacing, pz) * u
+
+    const { along, across } = local(px, pz)
+    const side = abs(across) - halfWidth
+    const lip = Math.max(abs(along + 0.2) - 0.23, side - 0.1)
+    const edge = Math.max(abs(side + 0.06) - 0.15, -approach - along, along)
+    // Feather the spray and break up its edges without consuming world RNG.
+    const distance = Math.min(lip, edge) + 0.035 * sin(px * 39 + pz * 89)
+    const strength = clamp(0.54 - distance / 0.24)
+    return { position: [px, y, pz], color: strength ? dye(snowColor, strength) : snowColor }
+  })
+  return true
+}
+
+function buildKickerFlags(geometry: Geo) {
+  const { halfWidth } = kicker
   for (const side of [-1, 1]) {
     const post = side * (halfWidth + 0.2)
     geometry.line(onSnow(0, post, -0.2), onSnow(0, post, 1.83), 0.047, dark)
@@ -50,7 +85,7 @@ function buildKicker(geometry: Geo) {
 }
 
 export function buildParkRail(geometry: Geo) {
-  buildKicker(geometry)
+  buildKickerFlags(geometry)
   const { halfWidth, start, knuckle, end } = rail
   const depth = 0.34
   for (const [from, to] of [[start, knuckle], [knuckle, end]]) {
