@@ -35,7 +35,7 @@ Each course saves its own personal best. On replays, Operations and the race HUD
 
 **Park Session.** The terrain park has no clock. Slide the rail for at least 0.35 seconds, spin at least 35° in the air and land two jumps off the snow ramps below the rail. One landing can count for both a spin and a jump. Tricks count when your skis touch down safely on snow. Press T on skis when clear of the patrol to take another lap with your progress intact. Finish for 4 bolts, plus 1 if you avoid wipeouts and stay below three canes.
 
-**Park rail.** Start Park Session and hold W, or take the orange Park route at the summit sign and aim for the red flags in free roam. The snow kicker launches you onto the steel rail automatically at speed. Either pair of skis works. Land centered to grind, hold A or D to slide off the side, or press Space to jump off. S slows you down. Carve right after landing to get back onto the jump line.
+**Park rail.** Start Park Session and hold W, or take the orange Park route at the summit sign and aim for the red flags in free roam. The snow kicker launches you onto the steel rail automatically at speed. Either pair of skis works. Land centered to grind, hold A or D to slide off the side, or press Space to jump off. S slows you down. Ride the curve to the end to line up with the blue lip of the first jump.
 
 **Park jumps.** Start a carve with A or D just before the lip and keep holding through takeoff to spin. Release to slow the rotation or press the other direction to check it faster. The same technique works with a Space jump at speed. Aim to land with your skis lined up with your direction of travel. Landing sideways can cause a wipeout.
 

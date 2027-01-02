@@ -1,17 +1,17 @@
 import { type Geo, type VertexPosition, dark, snow, gold, red } from './render'
 import { abs, clamp, ground, jumps, kicker, parkPoint, parkPosition, ramp, run, sin } from './valley'
-import { rail, railSurface } from './parkRail'
+import { rail, railPoint, railSurface } from './parkRail'
 
 const steel = 0xacd5eb
 const enamel = 0x12578e
 
 function onSnow(along: number, across: number, height = 0): VertexPosition {
-  const { x, z } = parkPoint(along, across)
+  const { x, z } = railPoint(along, across)
   return [x, ground(x, z) + height, z]
 }
 
 function onDeck(along: number, across: number, height = 0): VertexPosition {
-  const { x, z } = parkPoint(along, across)
+  const { x, z } = railPoint(along, across)
   return [x, railSurface(along).y + height, z]
 }
 
@@ -88,7 +88,10 @@ export function buildParkRail(geometry: Geo) {
   buildKickerFlags(geometry)
   const { halfWidth, start, knuckle, end } = rail
   const depth = 0.34
-  for (const [from, to] of [[start, knuckle], [knuckle, end]]) {
+  const spans = [start, knuckle]
+  for (let i = 1; i <= 16; i++) spans.push(knuckle + (end - knuckle) * i / 16)
+  for (let i = 1; i < spans.length; i++) {
+    const from = spans[i - 1], to = spans[i]
     geometry.quad(
       onDeck(from, -halfWidth), onDeck(from, halfWidth),
       onDeck(to, halfWidth), onDeck(to, -halfWidth), 0x364967, 0.26,

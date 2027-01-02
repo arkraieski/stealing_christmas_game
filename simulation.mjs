@@ -15,11 +15,11 @@ try {
   const report = await page.evaluate(async () => {
     const {
       fresh, run, ops, chairlift, liftTowerZ, skiCourses, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather, parkPosition,
-      guns, scopeMagnification,
+      guns, scopeMagnification, jumps,
     } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
-    const { rail, railSurface } = await import('/src/parkRail.ts')
+    const { rail, railPosition, railSurface } = await import('/src/parkRail.ts')
     const { read, saveSlots } = await import('/src/saves.ts')
     const { createCollisionMap } = await import('/src/collision.ts')
     const { createGame, giftRespawnSeconds, snowmobileReturnSeconds, theft, missionPay } =
@@ -618,7 +618,7 @@ try {
           if (exit === 'miss' && approach.along >= -8) game.keys.delete('KeyD')
           game.frame(1 / hz)
           const status = game.status
-          const { along, across } = parkPosition(player.x, player.z)
+          const { along, across } = railPosition(player.x, player.z)
           if (status.air && player.job.step) throw Error('Awarded a trick before landing')
           if (status.grinding) {
             if (!launched || released || exit === 'miss') throw Error('Invalid rail attachment')
@@ -641,8 +641,17 @@ try {
             if (contactTime < 0.8 || lastContact < rail.end - 1 || status.speed <= entrySpeed ||
               Math.abs(across) > 0.1 || player.job.done.join() !== 'rail')
               throw Error('Incomplete or uncredited grind')
+            // A centered slide should feed the first jump without a corrective carve.
+            const lip = jumps[0]
+            for (let i = 0; i < 3 * hz && player.z < lip; i++) game.frame(1 / hz)
+            const offset = player.x - run(1, lip)
+            if (Math.abs(offset) > 1 || player.z < lip || !game.status.air || game.status.fallen)
+              throw Error('Rail missed first jump by ' + offset + 'm')
+            for (let i = 0; i < 3 * hz && game.status.air; i++) game.frame(1 / hz)
+            if (game.status.air || game.status.fallen || player.job.done.join() !== 'rail,jump')
+              throw Error('Failed to link rail and first landing')
             press('KeyT')
-            if (player.job.step !== 1 || read().job.step !== 1 || player.z !== fresh().z)
+            if (player.job.step !== 2 || read().job.step !== 2 || player.z !== fresh().z)
               throw Error('New lap lost park progress')
           } else {
             if (lastContact >= rail.end - 3) throw Error('Rail exit input ignored')
@@ -660,7 +669,7 @@ try {
       }
       for (const exit of ['KeyA', 'KeyD', 'Space', 'miss']) ride(120, true, exit)
       ride(120, false, 'Space', Weather.Blizzard)
-      console.log('Passed rail contact, both ski pairs, side exits, pop-off and missed landing')
+      console.log('Passed rail-to-jump link, both ski pairs, side exits, pop-off and missed landing')
     }
 
     function steerToward(target) {
@@ -727,16 +736,22 @@ try {
       const credits = player.credits
       if (player.job.time) throw Error('Park session has a clock')
       game.input('KeyW')
-      // Ride the entire rail, carve back to the jump line and spin left off a lip.
+      // Ride the entire rail, spin right toward the bend and line up the next jump.
       for (let frame = 0; frame < 60 * 25 && player.job; frame++) {
+        // Open up after the spin so the skis are straight enough to land at rail speed.
+        if (game.status.air && player.job.step && game.status.heading > 0.62) game.keys.delete('KeyD')
         const [target] = game.goals()
         if (target?.id === 'gate') throw Error('Race gate in the park')
         if (player.job.step && target && !game.status.air) {
           game.keys.delete('KeyA')
           game.keys.delete('KeyD')
           const toLip = target.z - player.z
-          if (toLip < 2.2 && !player.job.done.includes('spin')) game.input('KeyA')
-          else if (toLip > 4) steerToward(target)
+          if (toLip < 2.2 && !player.job.done.includes('spin')) game.input('KeyD')
+          else if (toLip > 4) {
+            // Follow the bend between jumps before aiming at the next lip.
+            const z = player.z + 18
+            steerToward(toLip > 26 ? { x: run(1, z), z } : target)
+          }
         }
         game.frame(1 / 60)
       }

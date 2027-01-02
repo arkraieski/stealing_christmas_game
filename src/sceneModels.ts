@@ -1,6 +1,5 @@
 import {
   chairlift,
-  kicker,
   liftLength,
   type Save,
   type SkiCourse,
@@ -38,7 +37,7 @@ type Pose = {
   recoil: number
   motor: Snowmobile
   sliding: boolean
-  railGrade?: number
+  railPose?: { grade: number; yaw: number }
 }
 const ringShape = { segments: 16, radius: 5, centerHeight: 3, thickness: 0.135 }
 const handMotion = {
@@ -187,7 +186,7 @@ export function createSceneModels(
     world.vaultDoor.setEnabled(!hasUpgrade(Upgrade.VaultAnnex))
   }
 
-  function updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding, railGrade }: Pose) {
+  function updateViewModel({ bob, heading, roll, zoomMix, scoped, reach, recoil, motor, sliding, railPose }: Pose) {
     const ride = state.cars[state.ride]
     const carrying = state.bag > 0 || state.job?.id === Mission.DownhillDash
     const goldCuffs = hasUpgrade(Upgrade.GoldCuffs)
@@ -214,7 +213,7 @@ export function createSceneModels(
       gear.isVisible = !scoped
       // The skis point along the run even while the player looks over a shoulder.
       gear.rotation.y = wrap(heading - state.yaw)
-      const pitch = railGrade === undefined ? 0.22 : -Math.atan(railGrade * cos(heading - kicker.yaw))
+      const pitch = railPose ? -Math.atan(railPose.grade * cos(heading - railPose.yaw)) : 0.22
       gear.rotation.x = clamp(pitch - state.pitch, -1.2, 1.4)
       gear.rotation.z = -roll
       gear.scaling.set(scale, scale, 1)

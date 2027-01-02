@@ -1,6 +1,5 @@
 import {
   type Save,
-  parkPosition,
   type Job,
   awaitingEscape,
   collectibleReward,
@@ -47,7 +46,7 @@ import { type World, type Thing, type Agent, underRoof } from './world'
 import { Geo, Mesh, Vector3, red, gold, snow, dark } from './render'
 import { glide, tangentSpeed, crossesLip, SkiSpin } from './ski'
 import { inPark, ParkTrick } from './parkSession'
-import { alongRail, hitsRail, landsOnRail, leavesKicker, rail, railSurface, RailSlide } from './parkRail'
+import { alongRail, hitsRail, landsOnRail, leavesKicker, rail, railPosition, railSurface, RailSlide } from './parkRail'
 import { Patrol, maxHeat, manhuntTier, clearSight } from './patrol'
 import { companion } from './jax'
 import { Weapons } from './weapons'
@@ -1316,7 +1315,7 @@ export function createGame(
   function updateJump(fromZ: number, priorGround: number, nextGround: number, dt: number) {
     let impact = 0
     if (grind) {
-      const { along } = parkPosition(state.x, state.z)
+      const { along } = railPosition(state.x, state.z)
       air = railSurface(along).y - nextGround
       if (along >= rail.end) releaseRail()
       return 0
@@ -1330,12 +1329,12 @@ export function createGame(
         state.mode === 'Skis' &&
         landsOnRail(state.x, state.z, nextGround + air, previousY, vx, vz, dt)
       ) {
-        const deck = railSurface(parkPosition(state.x, state.z).along)
-        grind = new RailSlide(heading)
+        const deck = railSurface(railPosition(state.x, state.z).along)
+        grind = new RailSlide(heading, deck.yaw)
         spin.reset()
         turn = 0
         air = deck.y - nextGround
-        vy = deck.grade * alongRail(vx, vz)
+        vy = deck.grade * alongRail(vx, vz, deck.yaw)
         sound('impact')
         return 0
       }
@@ -1919,7 +1918,7 @@ export function createGame(
     models.updateViewModel({
       bob, heading, roll, zoomMix, scoped, reach, recoil, motor,
       sliding: ski(state),
-      railGrade: grind ? railSurface(parkPosition(state.x, state.z).along).grade : undefined,
+      railPose: grind ? railSurface(railPosition(state.x, state.z).along) : undefined,
     })
     models.updateWorldModels(goals()[0], coasting, patrols.sleds)
   }
