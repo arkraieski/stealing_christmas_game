@@ -30,6 +30,9 @@ export const chairlift = {
   exitOffset: 2,
 }
 export const liftLength = chairlift.baseZ - chairlift.topZ
+// Give the diagonal approach to the park kicker room to pass the first tower.
+export const liftTowerZ = (index: number) =>
+  chairlift.topZ + index * liftLength / chairlift.spans + (index === 1 ? 5 : 0)
 export const mirrorLake = { x: -151, z: 136, radiusX: 68, radiusZ: 47 }
 export const lodge = { halfWidth: 10, backZ: -332, floorEdgeZ: -317.8, roofEdgeZ: -318 }
 export const districtBorders = { summit: -54, west: -75, east: 90, lake: 80, south: 82 }
@@ -240,8 +243,8 @@ export const positions: Record<string, [number, number, string]> = {
   bench: [6, -328, 'Workshop'],
   locker: [-7, -321, 'Armory'],
   garage: [14, -315, 'Garage'],
-  lift: [chairlift.centerX, chairlift.baseZ, 'Summit lift'],
-  liftTop: [chairlift.centerX, chairlift.topZ, 'Valley lift'],
+  lift: [chairlift.centerX + chairlift.laneOffset, chairlift.baseZ, 'Summit lift'],
+  liftTop: [chairlift.centerX + chairlift.laneOffset, chairlift.topZ, 'Valley lift'],
   town: [0, 20, 'Starfall Square'],
   tree: [0, 43, 'Grand fir'],
   market: [-47, 45, 'Mistletoe Market'],
@@ -280,6 +283,44 @@ export const Mission = {
   ParkSession: 16,
 } as const
 
+// Gate centres and clear widths are shared by the course markers and scoring.
+export type SkiCourse = {
+  start: Point
+  gates: Point[]
+  halfWidth: number
+  limit: number
+  penalty: number
+}
+const dash: SkiCourse = {
+  start: { x: -3.1, z: -305.5 },
+  halfWidth: 2.9, limit: 21, penalty: 4,
+  // Start in line with the first left gate. Every red gate is on the left,
+  // every blue on the right. Increase spacing with speed down the pitch.
+  gates: [
+    { x: -3.1, z: -288 }, { x: 3.25, z: -273 },
+    { x: -3.4, z: -256 }, { x: 3.55, z: -237 },
+    { x: -3.7, z: -218 }, { x: 3.7, z: -198 },
+    { x: -3.7, z: -178 }, { x: 3.7, z: -157 },
+    { x: -3.7, z: -136 }, { x: 3.7, z: -114 },
+    { x: -3.7, z: -92 }, { x: 3.7, z: -70 },
+    { x: -3.7, z: -48 },
+  ],
+}
+const slalom: SkiCourse = {
+  // Start below the traverse so the first turns are on a continuous descent.
+  start: { x: 61, z: -238 },
+  halfWidth: 2.7, limit: 19, penalty: 0,
+  gates: [
+    { x: 68, z: -218 }, { x: 59, z: -202 }, { x: 61.5, z: -186 },
+    { x: 48.5, z: -169 }, { x: 49.5, z: -151 }, { x: 45, z: -135 },
+    { x: 57, z: -117 }, { x: 61.7, z: -100 }, { x: 69.2, z: -83 },
+    { x: 57, z: -65 }, { x: 53, z: -49 },
+  ],
+}
+export const skiCourses: Partial<Record<number, SkiCourse>> = {
+  [Mission.DownhillDash]: dash,
+  [Mission.SlalomSpecial]: slalom,
+}
 export const parkChallenge = { jumps: 2, spinDegrees: 35, railSeconds: 0.35 }
 export const collectibleReward = 2
 
@@ -356,11 +397,11 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Downhill Dash',
-    description: 'Ski or sled through all the gold gates with the race parcel.',
+    description: `Super-G on skis or sled. Link turns from red on the left to blue on the right. One miss adds ${dash.penalty}s. A second ends the run.`,
     reward: 4,
-    objective: 'Ski or sled through gates',
-    steps: 8,
-    timeLimit: 65,
+    objective: 'Super-G gates',
+    steps: dash.gates.length,
+    timeLimit: dash.limit,
   },
   {
     name: 'Sleigh Ride',
@@ -401,11 +442,11 @@ export const ops: readonly Operation[] = [
   },
   {
     name: 'Slalom Special',
-    description: 'Race the clock through eight gates on the steep black run.',
+    description: 'Skis only. Weave between matching poles on the black run. Set up each turn early. One miss ends the run.',
     reward: 3,
-    objective: 'Ski through black run gates',
-    steps: 8,
-    timeLimit: 55,
+    objective: 'Slalom gates',
+    steps: slalom.gates.length,
+    timeLimit: slalom.limit,
   },
   {
     name: 'Lost and Found',
@@ -500,6 +541,9 @@ export function fresh() {
     snowmanCheerReadyAt: 0,
     history: [] as number[],
     best: {} as Record<number, number>,
+    originalRaceTimes: {} as Record<number, number>,
+    archRaceTimes: {} as Record<number, number>,
+    nineGateDashTime: null as number | null,
     job: null as Job | null,
     weapon: holstered,
     lastWeapon: Weapon.SnowballLauncher as number,

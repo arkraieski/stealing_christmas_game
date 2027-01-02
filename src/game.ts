@@ -7,6 +7,7 @@ import {
   snowmobileHomes,
   districts,
   chairlift,
+  skiCourses,
   ops,
   Mission,
   Upgrade,
@@ -22,6 +23,7 @@ import {
   clamp,
   ground,
   dist,
+  toward,
   min,
   max,
   abs,
@@ -66,7 +68,6 @@ const tickTolerance = 1e-10
 const arrival = { gate: 6, vehicle: 5, waypoint: 4, parcels: 3 }
 const summitStart = { x: 0, z: -305.5 }
 const parkHeading = -0.78
-const slalomHeading = 0.72
 const missionRideIndex = 3
 export const theft = { windowSeconds: 45, alarmCount: 3, courierReach: 1.8, parcelHeight: 1 }
 const alarmTier = { depot: 2, freight: 2, blackout: 3, star: 4 }
@@ -214,7 +215,7 @@ export function cheerLabel(state: Save) {
 }
 export const locked = (state: Save, id: number) =>
   state.heat > 0 || (id === Mission.ChristmasEve && new Set(state.history).size < finaleUnlockCount)
-export const race = (id: number) => id === Mission.DownhillDash || id === Mission.SlalomSpecial
+export const race = (id: number) => !!skiCourses[id]
 const replayRates = { standard: 0.5, majorHeist: 0.75, race: 1 }
 export function missionPay(state: Save, id: number) {
   const replay = state.history.includes(id)
@@ -467,11 +468,12 @@ export function createGame(
     save()
   }
   function startDescent(id: number) {
-    spawn(summitStart)
+    const course = skiCourses[id]
+    spawn(course?.start ?? summitStart)
     state.mode = 'Skis'
     weapons.reset(holstered)
     if (id === Mission.ParkSession) state.yaw = parkHeading
-    if (id === Mission.SlalomSpecial) state.yaw = slalomHeading
+    if (course) state.yaw = toward(course.start, course.gates[0])
     heading = state.heading = state.yaw
   }
   function start(id: number) {
@@ -523,11 +525,10 @@ export function createGame(
         agent.hp = 2
       }
     if (id === Mission.Snowball && state.z < -100) spawn({ x: 5, z: -20 })
-    let instruction = objective()
-    if (timeToBeat !== undefined) instruction = 'Beat ' + raceTime(timeToBeat)
-    else if (id === Mission.DownhillDash) instruction = 'Race parcel loaded'
-    else if (id === Mission.Snowball) instruction = 'Press 1 to draw the snowball launcher'
-    toast(mission.name + ' · ' + instruction)
+    if (!race(id)) {
+      const instruction = id === Mission.Snowball ? 'Press 1 to draw the snowball launcher' : objective()
+      toast(mission.name + ' · ' + instruction)
+    }
     save()
     return true
   }
@@ -552,6 +553,7 @@ export function createGame(
     job.step += completed.length
     const mission = ops[job.id]
     if (job.step < mission.steps) {
+      if (race(job.id)) return // The next gate is already visible.
       if (job.id === Mission.ParkSession) {
         toast(objective())
         save()
@@ -591,7 +593,8 @@ export function createGame(
     }
     if (job.id === Mission.Whiteout) state.weather = Weather.LightSnow
     state.job = null
-    const bonus = job.id === Mission.ParkSession ? ' · Clean session' : ' · Clean getaway'
+    const bonus = race(job.id) ? ' · Clean run' :
+      job.id === Mission.ParkSession ? ' · Clean session' : ' · Clean getaway'
     const payout = earned === 1 ? '+1 bolt' : '+' + earned + ' bolts'
     toast(result + '  ' + payout + (job.pristine ? bonus : ''))
     save()
@@ -1005,7 +1008,7 @@ export function createGame(
   function blocked(x: number, z: number, radius: number, height = ground(state.x, state.z) + air) {
     return blockedAtHeight(x, z, radius, height)
   }
-  // Older checkpoints can occupy a new hut, fence or crate. Move only those
+  // Older checkpoints can occupy a new post, hut, fence or crate. Move only those
   // occupants to the nearest clear patch, keeping riders with their machines.
   function clearNewScenery(point: Point, radius: number) {
     if (!world.districtWalls.some((wall) =>
@@ -1166,7 +1169,8 @@ export function createGame(
         push: forwardInput,
         sled: sledding,
         racing: sledding ? state.comet : hasUpgrade(Upgrade.RacingEdges),
-        storm: state.weather === Weather.Blizzard,
+        // Groomed race courses keep the same glide for every timed attempt.
+        storm: state.weather === Weather.Blizzard && !(state.job && race(state.job.id)),
         airborne: air > 0,
         spin: sledding ? undefined : spin,
         ridingSwitch,
@@ -1497,7 +1501,7 @@ export function createGame(
       if (ski(state)) {
         fallen = movement.wipeoutSeconds
         parkTrick = undefined
-        if (state.job?.id === Mission.ParkSession) state.job.pristine = false
+        if (state.job && (state.job.id === Mission.ParkSession || race(state.job.id))) state.job.pristine = false
         grind = undefined
         spin.reset()
         ridingSwitch = false
@@ -1961,14 +1965,31 @@ export function createGame(
         return fail('Time to beat was ' + raceTime(job.timeToBeat))
       if (job.time <= 0) return fail('Out of time')
     }
+    const course = skiCourses[job.id]
+    if (course) {
+      const gate = course.gates[job.step]
+      if (state.z < gate.z) return
+      // Interpolate the downhill crossing so skimming an arch never scores early.
+      const fraction = state.z > previousZ ? (gate.z - previousZ) / (state.z - previousZ) : 0
+      const crossingX = previousX + (state.x - previousX) * fraction
+      if (!ski(state) || (job.id === Mission.SlalomSpecial && state.mode !== 'Skis'))
+        return fail(job.id === Mission.SlalomSpecial ? 'Skis required' : 'Skis or sled required')
+      if (previousZ >= gate.z || abs(crossingX - gate.x) > course.halfWidth) {
+        const miss = 'Missed gate ' + (job.step + 1)
+        if (!course.penalty || job.done.includes('miss')) return fail(miss)
+        job.time -= course.penalty
+        if (job.time <= tickTolerance) return fail(miss + ' · Out of time')
+        job.pristine = false
+        toast(miss + ' · +' + course.penalty + 's')
+        advanceJob(job, ['miss'])
+      } else advanceJob(job, ['gate'])
+      return
+    }
     for (const goal of goals()) {
       if (!goal.auto) continue
       const gate = goal.id === 'gate'
       if (dist(state, goal) >= (gate ? arrival.gate : arrival.vehicle)) continue
-      if (gate) {
-        const eligible = job.id === Mission.SlalomSpecial ? state.mode === 'Skis' : ski(state)
-        if (!eligible) continue
-      } else if (!car()) continue
+      if (gate ? !ski(state) : !car()) continue
 
       if (goal.id.startsWith('gift')) {
         if (job.id === Mission.ChristmasEve) state.bag++
@@ -2000,7 +2021,8 @@ export function createGame(
       Math.floor(before / seconds) !== Math.floor(state.elapsed / seconds)
     state.elapsed += dt
     state.hour = (state.hour + dt * timing.gameHoursPerSecond) % 24
-    if (crossedInterval(timing.weatherSeconds) && state.job?.id !== Mission.Whiteout) {
+    if (crossedInterval(timing.weatherSeconds) && state.job?.id !== Mission.Whiteout &&
+        !(state.job && race(state.job.id))) {
       state.weather = Math.floor(rand() * weatherNames.length)
       toast(weatherNames[state.weather] + ' over Frostfall')
     }

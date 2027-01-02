@@ -49,6 +49,7 @@ function hollyHeights(site: Site) {
       }
       site.obstacle(mid, front, length + 0.25, 0.24, 1.33)
       const post = x + side * gate
+      site.obstacle(post, front, 0.45, 0.45, 2.57)
       g.box(post, 0.98, front, 0.45, 1.97, 0.45, pine)
       g.box(post, 1.96, front, 0.64, 0.14, 0.64, snow)
       lamp(site, 1, 0, post, 2.25, front, gold, 0.32)

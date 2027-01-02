@@ -6,6 +6,7 @@ import { buildDistricts } from './districts'
 import { lightLayers as decorationLayers } from './cheer'
 import { gradient } from './ski'
 import { buildParkRail } from './parkModel'
+import { buildTrailSign } from './trailSign'
 import {
   abs,
   clamp,
@@ -16,15 +17,12 @@ import {
   hypot,
   ground,
   snowfield,
-  parkOrange,
-  parkPosition,
-  kicker,
   run,
   lake,
   district,
   districts,
   chairlift,
-  liftLength,
+  liftTowerZ,
   road,
   mirrorLake,
   lodge,
@@ -137,8 +135,15 @@ function createSite() {
     things: Thing[] = [],
     walls: Wall[] = [],
     buildings: Building[] = []
-  const obstacle = (x: number, z: number, width: number, depth: number, height = 100) =>
-    walls.push({ x, z, halfWidth: width / 2, halfDepth: depth / 2, topY: ground(x, z) + height })
+  function obstacle(x: number, z: number, width: number, depth: number, height = 100) {
+    const wall = { x, z, halfWidth: width / 2, halfDepth: depth / 2, topY: ground(x, z) + height }
+    walls.push(wall)
+    return wall
+  }
+  const postWalls: Wall[] = []
+  function post(x: number, z: number, diameter: number, height: number) {
+    postWalls.push(obstacle(x, z, diameter, diameter, height))
+  }
   function add(id: string, kind: string, x: number, z: number, name: string, mesh?: Mesh, height = 0) {
     const y = ground(x, z) + height
     if (mesh) mesh.position.set(x, y, z)
@@ -185,6 +190,8 @@ function createSite() {
     festive,
     shine,
     obstacle,
+    post,
+    postWalls,
     add,
     place,
     stringLights,
@@ -310,11 +317,11 @@ function buildForest(site: Site) {
 }
 
 function plantVillageTrees(site: Site) {
-  const { random, geometry, festive, shine, obstacle } = site
+  const { random, geometry, festive, shine } = site
   function tree(x: number, z: number, height: number, lit = false) {
     let y = ground(x, z)
     pine(geometry, x, y, z, height, true)
-    obstacle(x, z, 1.1, 1.1, height)
+    site.post(x, z, 1.1, height)
     geometry.cone(x, y + 0.082, z, height * 0.237, 0.01, 0x94b6dc, 0, 11, 0, 0.76)
     if (lit)
       for (let index = 0; index < 24; index++) {
@@ -331,8 +338,11 @@ function plantVillageTrees(site: Site) {
   }
   // Leave room under the branches for the summit snowmobile at x = 14.
   for (let edge of [-11, 9]) {
-    for (let index = 0; index < 7; index++)
-      tree(edge + Math.sign(edge) * random() * 2, -306 + index * 8, 7 + random() * 5, index < 3)
+    for (let index = 0; index < 7; index++) {
+      // Leave a clear sightline and approach where the black run branches east.
+      const offset = edge > 0 && (index === 2 || index === 3) ? 10 + (index - 2) * 7 : 0
+      tree(edge + offset + Math.sign(edge) * random() * 2, -306 + index * 8, 7 + random() * 5, index < 3)
+    }
   }
   for (let x of [-64, -31, 33, 79, 126, 166])
     for (let z of [-28, 12, 72, 113, 150]) tree(x, z, 5 + random() * 4, true)
@@ -744,6 +754,7 @@ function buildMarketAndLamps(site: Site) {
     const layer = Math.abs(x + z) % decorationLayers
     const lanternY = 5
     geometry.cone(x, 0, z, 0.19, lanternY, dark, 0.103)
+    site.post(x, z, 0.38, lanternY + 0.77)
     geometry.box(x, lanternY, z, 0.58, 0.96, 0.58, dark)
     site.festive[area][layer].box(x, lanternY, z, 0.61, 1, 0.61, 0xffc85c, 1)
     geometry.cone(x, lanternY + 0.5, z, 0.77, 0.61, dark)
@@ -762,7 +773,7 @@ function buildMarketAndLamps(site: Site) {
 
 function buildSquare(site: Site) {
   const { geometry, halo, festive, shine, obstacle } = site
-  square(geometry, halo, festive[2], shine[2], obstacle)
+  square(geometry, halo, festive[2], shine[2], site)
   geometry.cone(0, 0.091, 43, 19, 0.011, 0xb5caee, 0, 50)
   geometry.cone(0, 0, 43, 1.58, 9, wood, 1.2)
   obstacle(0, 43, 3, 3)
@@ -799,17 +810,19 @@ function buildSquare(site: Site) {
 
 function buildChairlift(site: Site) {
   const { geometry, place } = site
-  const { topZ, baseZ, centerX, height, laneOffset, spans } = chairlift
-  const span = liftLength / spans
-  for (let z = topZ; z <= baseZ; z += span) {
-    let y = ground(centerX, z)
+  const { centerX, height, laneOffset, spans } = chairlift
+  for (let index = 0; index <= spans; index++) {
+    const z = liftTowerZ(index)
+    const nextZ = liftTowerZ(index + 1)
+    const y = ground(centerX, z)
+    site.post(centerX, z, 0.58, height)
     geometry.cone(centerX, y, z, 0.29, height, dark, 0.23)
     geometry.box(centerX, y + height, z, 5, 0.31, 0.38, red)
-    if (z < baseZ - 1)
+    if (index < spans)
       for (let side of [-1, 1])
         geometry.line(
           [centerX + side * laneOffset, y + height, z],
-          [centerX + side * laneOffset, ground(centerX, z + span) + height, z + span],
+          [centerX + side * laneOffset, ground(centerX, nextZ) + height, nextZ],
           0.059,
           dark,
         )
@@ -830,38 +843,7 @@ function buildChairlift(site: Site) {
 function buildTrails(site: Site) {
   const { random, geometry, halo, obstacle } = site
   buildParkRail(geometry)
-  for (let index = 0; index < 4; index++)
-    for (let z = -280; z < -42; z += 23)
-      for (let side of [-1, 1]) {
-        const x = run(index, z) + 8 * side
-        // The forest and park markers overlap where the two trails split.
-        const { along, across } = parkPosition(x, z)
-        if (along < 0 && along > -2 * kicker.approach && abs(across) < kicker.halfWidth) continue
-        const y = ground(x, z)
-        const postHeight = index === 1 ? 1.38 : 2
-        geometry.box(x, y + postHeight / 2, z, 0.11, postHeight, 0.11, dark)
-        if (index === 1) {
-          // Freestyle terrain uses an orange oval on both faces of the sign.
-          geometry.box(x, y + 1.65, z, 0.92, 0.63, 0.09, dark)
-          for (const face of [z - 0.05, z + 0.05]) {
-            const rim = (angle: number): VertexPosition =>
-              [x + 0.41 * cos(angle), y + 1.65 + 0.25 * sin(angle), face]
-            for (let i = 0; i < 16; i++)
-              geometry.tri([x, y + 1.65, face], rim(i * PI / 8), rim((i + 1) * PI / 8), parkOrange, 0.85)
-          }
-          continue
-        }
-        geometry.box(
-          x,
-          y + 1.65,
-          z,
-          0.62,
-          0.63,
-          0.09,
-          index === 0 ? 0x37da69 : index === 2 ? 0x141831 : 0xbc5ad9,
-          0.67,
-        )
-      }
+  buildTrailSign(site)
   for (let [id, x, z] of [
     ['gate', run(3, -251), -251],
     ['cache', -134, -185],
@@ -1082,7 +1064,7 @@ export function build() {
   placeCollectibles(site)
   const originalWallCount = walls.length
   const clock = buildDistricts(site)
-  const districtWalls = walls.slice(originalWallCount)
+  const districtWalls = [...site.postWalls, ...walls.slice(originalWallCount)]
   const { decor, bulbs } = finishVillage(site)
   const people = populate(site.random)
   const { vault, trophies, annex } = buildVault()

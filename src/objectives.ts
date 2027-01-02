@@ -1,4 +1,4 @@
-import { type Save, type Point, awaitingEscape, ops, Mission, pt, sin, cos, PI, run } from './valley'
+import { type Save, type Point, awaitingEscape, ops, Mission, pt, sin, cos, PI, skiCourses } from './valley'
 import type { World } from './world'
 import { treeGoal } from './treeHeist'
 import { parkChecklist, parkTargets } from './parkSession'
@@ -54,17 +54,10 @@ export function activeGoals(state: Save, { things, people }: World): Goal[] {
       return parkTargets(job, state.z)
     case Mission.DownhillDash:
     case Mission.SlalomSpecial:
+      return [{ ...skiCourses[id]!.gates[step], id: 'gate', label: 'Gate ' + (step + 1), auto: true }]
     case Mission.ChristmasEve:
-      if (step < (id === Mission.ChristmasEve ? 4 : 8)) {
-        const z = -282 + step * (id === Mission.ChristmasEve ? 72 : 32),
-          x =
-            id === Mission.SlalomSpecial
-              ? run(2, z)
-              : id === Mission.DownhillDash
-                ? sin(step * 1.42) * 5
-                : 0
-        return [{ x, z, id: 'gate', label: 'Gate ' + (step + 1), auto: true }]
-      }
+      if (step < 4)
+        return [{ x: 0, z: -282 + step * 72, id: 'gate', label: 'Gate ' + (step + 1), auto: true }]
       if (step === 4) return [target('gift3', 'Snowmobile · Load freight', true)]
       if (step === 5) return [target('bulb3', 'Cut Heights lights')]
       if (step === 6) return [{ x: 0, z: 39, id: 'star', label: 'Black out the tree' }]

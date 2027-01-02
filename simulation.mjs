@@ -14,13 +14,14 @@ try {
   await page.goto('http://127.0.0.1:5173/sim.html')
   const report = await page.evaluate(async () => {
     const {
-      fresh, run, ops, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather, parkPosition,
+      fresh, run, ops, chairlift, liftTowerZ, skiCourses, surface, ground, district, pt, Mission, Upgrade, Weapon, Weather, parkPosition,
       guns, scopeMagnification,
     } = await import('/src/valley.ts')
     const { renderer } = await import('/src/render.ts')
     const { build } = await import('/src/world.ts')
     const { rail, railSurface } = await import('/src/parkRail.ts')
-    const { read } = await import('/src/saves.ts')
+    const { read, saveSlots } = await import('/src/saves.ts')
+    const { createCollisionMap } = await import('/src/collision.ts')
     const { createGame, giftRespawnSeconds, snowmobileReturnSeconds, theft, missionPay } =
       await import('/src/game.ts')
     const render = renderer(document.createElement('canvas'))
@@ -77,6 +78,7 @@ try {
     // The scenarios use one running game. Keep the transitions between them in order.
     checkHorizon()
     checkLodgeAndSave()
+    checkPosts()
     checkSkiing()
     const completedDescent = checkDownhillDash()
     const failedMissions = checkRemainingMissions()
@@ -677,17 +679,13 @@ try {
           if (player.job.time !== (record ?? course.timeLimit) || player.job.timeToBeat !== record)
             throw Error('Wrong race deadline for ' + course.name)
           if (delay) tick(delay)
-          game.input('KeyW')
-          for (let frame = 0; frame < course.timeLimit / secondsPerTick && player.job; frame++) {
-            if (id === Mission.SlalomSpecial) {
-              const [gate] = game.goals()
-              if (gate.x !== run(2, gate.z)) throw Error('Slalom left the black run')
-              game.keys.delete('KeyA')
-              game.keys.delete('KeyD')
-              if (player.job.step) steerToward(gate)
-            }
-            tick()
-            if (game.status.fallen) throw Error('Obstructed gate on ' + course.name)
+          const { splits, maxHeading } = driveCourse(id)
+          if (id === Mission.DownhillDash && !delay) {
+            // At full speed the turns should arrive evenly, without sharp corrections.
+            if (splits.length !== course.steps - 1 || Math.min(...splits) < 0.95 ||
+                Math.max(...splits) - Math.min(...splits) > 0.18 || maxHeading > Math.PI / 6)
+              throw Error('Uneven Dash turns ' + JSON.stringify({ splits, maxHeading }))
+            console.log('Dash turn intervals', JSON.stringify(splits), 'peak heading', maxHeading)
           }
           if (player.job || read().best[id] !== player.best[id]) throw Error('Unsaved race result')
         }
@@ -706,6 +704,12 @@ try {
         descend(12)
         if (player.best[id] !== faster || player.history.length !== 2)
           throw Error('Slower run replaced the record')
+        stageQuietTown()
+        Object.assign(player, { weather: Weather.Blizzard, elapsed: 109, up: [Upgrade.RacingEdges] })
+        game.start(id)
+        driveCourse(id)
+        if (!player.history.includes(id) || player.weather !== Weather.Blizzard)
+          throw Error('Race conditions changed during ' + course.name)
       }
       stageQuietTown()
       player.best[Mission.ChristmasEve] = 90
@@ -713,7 +717,7 @@ try {
       game.start(Mission.ChristmasEve)
       if (player.job.time !== ops[Mission.ChristmasEve].timeLimit)
         throw Error('Mixed mission incorrectly used a race deadline')
-      console.log('Passed both eight-gate races, saved records, ties, faster and slower replays')
+      console.log('Passed both ski races, saved records, ties, faster and slower replays')
     }
 
     function checkParkSession() {
@@ -891,14 +895,143 @@ try {
       if (lipHeight < 1 || game.status.air || player.hp < 100) throw Error('Unstable jump ramp')
     }
 
-    function checkDownhillDash() {
-      game.start(Mission.DownhillDash)
-      game.input('KeyW')
-      for (let second = 0; second < 23 && player.job; second++) {
-        tick(20)
-        console.log('Dash', player.job?.step, player.z, game.status.speed, player.hp)
+    function checkPosts() {
+      const { blocked } = createCollisionMap(world.walls, () => true)
+      function check(x, z, height) {
+        if (!blocked(x, z, 0, ground(x, z) + height)) throw Error('Missing post at ' + [x, z])
       }
-      return player.history.includes(Mission.DownhillDash)
+      const { centerX, spans } = chairlift
+      for (let i = 0; i <= spans; i++) check(centerX, liftTowerZ(i), 7.9)
+      for (const x of [-30, -18, 19, 31, 66])
+        for (const z of [-38, 4, 41, 80, 121, 163]) if (x !== 66 || z !== 41) check(x, z, 5)
+      for (const x of [-8.7, 8.7]) for (const z of [20, 66]) check(x, z, 7)
+      stageQuietTown()
+      Object.assign(player, { x: 19, z: 0, yaw: 0 })
+      game.input('KeyW')
+      tick(24)
+      if (player.z < 3.3 || player.z > 3.45) throw Error('Walked through lamp at ' + player.z)
+      game.start(Mission.DownhillDash)
+      player.x = centerX
+      game.input('KeyW')
+      for (let i = 0; i < 80 && !game.status.fallen; i++) tick()
+      if (!game.status.fallen || Math.abs(player.z - (liftTowerZ(1) - 0.66)) > 0.2)
+        throw Error('Missed tower at ' + player.z)
+      stageQuietTown()
+      for (const [x, z, postZ] of [[19, -16, 4], [centerX, -305, liftTowerZ(1)]]) {
+        mount(x, z)
+        tick(55)
+        if (player.z >= postZ || player.z < postZ - 3 || !(game.car()?.hp < 100))
+          throw Error('Snowmobile missed post at ' + [x, postZ])
+        game.stop()
+      }
+      stageQuietTown()
+      console.log('Passed lift and light post collisions')
+    }
+
+    // Use only the normal movement controls. Set up each turn a fraction of a second early.
+    function driveCourse(id) {
+      const { gates, limit } = skiCourses[id]
+      const sled = player.mode === 'Sled'
+      const splits = []
+      let previousGate, maxHeading = 0
+      // Sled runners need an earlier turn and a slower entry than ski edges.
+      const lead = sled ? 0.68 : id === Mission.DownhillDash ? 0.4 : 0.26
+      const brakeAbove = sled ? 16 : id === Mission.SlalomSpecial ? 17 : Infinity
+      for (let frame = 0; frame < limit / secondsPerTick && player.job; frame++) {
+        const i = player.job.step, gate = gates[i], speed = game.status.speed
+        const target = gate.z - player.z < speed * lead && gates[i + 1] ? gates[i + 1] : gate
+        const error = Math.atan2(target.x - player.x, target.z - player.z) - game.status.heading
+        for (const key of ['KeyA', 'KeyD', 'KeyW', 'KeyS']) game.keys.delete(key)
+        if (Math.abs(error) > 0.07) game.input(error > 0 ? 'KeyD' : 'KeyA')
+        game.input(speed > brakeAbove ? 'KeyS' : 'KeyW')
+        tick()
+        maxHeading = Math.max(maxHeading, Math.abs(game.status.heading))
+        if (player.job?.step !== i) {
+          if (previousGate !== undefined) splits.push((frame - previousGate) * secondsPerTick)
+          previousGate = frame
+        }
+        if (game.status.fallen) throw Error('Obstructed gate on ' + ops[id].name + ' at ' + [player.x, player.z])
+      }
+      game.stop()
+      console.log(ops[id].name, player.mode, lastNotice)
+      return { splits, maxHeading }
+    }
+
+    function checkDownhillDash() {
+      const id = Mission.DownhillDash
+      stageQuietTown()
+      const legacy = { ...player, best: { [id]: 12, [Mission.IceBreaker]: 22 }, job: { id, step: 6 } }
+      delete legacy.nineGateDashTime
+      delete legacy.originalRaceTimes
+      delete legacy.archRaceTimes
+      localStorage.setItem(saveSlots.manual, JSON.stringify(legacy))
+      const restored = read('manual')
+      if (restored.job || restored.originalRaceTimes[id] !== 12 || restored.best[id] ||
+          restored.best[Mission.IceBreaker] !== 22) throw Error('Old course record migration')
+      legacy.originalRaceTimes = { [id]: 15 }
+      localStorage.setItem(saveSlots.manual, JSON.stringify(legacy))
+      const archived = read('manual')
+      if (archived.job || archived.archRaceTimes[id] !== 12 || archived.originalRaceTimes[id] !== 15 ||
+          archived.best[id]) throw Error('Arch course record migration')
+      legacy.archRaceTimes = { [id]: 14 }
+      legacy.best[Mission.SlalomSpecial] = 16
+      legacy.job.step = 8
+      localStorage.setItem(saveSlots.manual, JSON.stringify(legacy))
+      const dashSave = read('manual')
+      if (dashSave.job || dashSave.nineGateDashTime !== 12 || dashSave.best[id] ||
+          dashSave.best[Mission.SlalomSpecial] !== 16) throw Error('Nine-gate Dash migration')
+      localStorage.removeItem(saveSlots.manual)
+      const { gates, halfWidth, penalty } = skiCourses[id]
+      // Each opening stays on its own side, including the final crossing.
+      for (const [index, gate] of gates.entries()) {
+        if (gate.x * (index % 2 ? 1 : -1) <= halfWidth) throw Error('Dash gate failed to change sides')
+      }
+      // Check the outside edges of the fabric and poles as well as the scoring line.
+      game.start(id)
+      for (let step = 0; step < gates.length; step++) {
+        player.job.step = step
+        tick()
+        const visible = render.scene.meshes.filter(m => m.name === 'ski gate' && m.isEnabled())
+        if (visible.length !== Math.min(3, gates.length - step)) throw Error('Dash preview count')
+        for (const mesh of visible) {
+          const { minimum, maximum } = mesh.getBoundingInfo().boundingBox
+          if (minimum.x <= -8 || maximum.x >= 8) throw Error('Dash panel outside the run')
+        }
+      }
+      for (const delta of [-0.05, 0.05]) {
+        game.start(id)
+        player.z = gates[0].z - 0.03
+        player.x = gates[0].x + halfWidth + delta
+        game.input('KeyW')
+        tick(5)
+        if (player.job.done[0] !== (delta > 0 ? 'miss' : 'gate')) throw Error('Incorrect gate edge')
+      }
+      stageQuietTown()
+      for (const race of [id, Mission.SlalomSpecial]) {
+        game.start(race)
+        game.input('KeyW')
+        for (let frame = 0; frame < 180 && player.job; frame++) tick()
+        if (player.job || player.history.length || player.best[race] || !lastNotice.includes('Missed gate'))
+          throw Error('Straight descent accepted on ' + ops[race].name + ' ' + lastNotice)
+        stageQuietTown()
+      }
+      game.start(id)
+      const start = player.elapsed
+      game.input('KeyW')
+      for (let i = 0; i < 160 && player.job?.step < 2; i++) tick()
+      if (player.job?.pristine || player.job?.done[1] !== 'miss' || !lastNotice.includes('+' + penalty + 's'))
+        throw Error('Missed gate penalty missing')
+      const credits = player.credits
+      driveCourse(id)
+      const expected = player.elapsed - start + penalty
+      if (player.credits !== credits + ops[id].reward || Math.abs(player.best[id] - expected) > secondsPerTick)
+        throw Error('Dash recovery or time penalty failed')
+      stageQuietTown()
+      game.start(id)
+      press('KeyF')
+      if (player.mode !== 'Sled') throw Error('Missing race sled')
+      driveCourse(id)
+      return player.history.includes(id)
     }
 
     function checkRemainingMissions() {
@@ -915,7 +1048,6 @@ try {
         Mission.StockingStuffer,
         Mission.LostAndFound,
         Mission.IceBreaker,
-        Mission.SlalomSpecial,
         Mission.ChristmasEve,
         Mission.Snowball,
       ]) {
@@ -1007,11 +1139,16 @@ try {
       game.stop()
       if (player.z <= -290 || player.mode !== 'Sled') throw Error('Sled descent')
       press('KeyT')
-      Object.assign(player, { x: -18, z: -38 })
+      Object.assign(player, pt('lift'))
       tick()
       press('KeyE')
       tick(260)
       if (player.z > -300 || player.mode !== 'Boots') throw Error('Summit lift')
+      Object.assign(player, pt('liftTop'))
+      tick()
+      press('KeyE')
+      tick(260)
+      if (player.z < -42 || player.mode !== 'Boots') throw Error('Valley lift')
       game.start(Mission.DownhillDash)
       player.job.time = 0.01
       tick()

@@ -390,6 +390,13 @@ function sidebar() {
 function historyPage() {
   return (
     '<h2>History</h2>' +
+    (state.nineGateDashTime === null ? '' : info('Downhill Dash · Nine gates', raceTime(state.nineGateDashTime))) +
+    Object.entries(state.archRaceTimes)
+      .map(([id, time]) => info(ops[Number(id)].name + ' · Arch course', raceTime(time)))
+      .join('') +
+    Object.entries(state.originalRaceTimes)
+      .map(([id, time]) => info(ops[Number(id)].name + ' · Original course', raceTime(time)))
+      .join('') +
     (state.history
       .map((id, index) => info('#' + (index + 1), ops[id].name))
       .reverse()
@@ -533,6 +540,7 @@ const menuActions: Record<string, (argument: string) => void> = {
     open(screen)
   },
   job(id) {
+    $('#toast').classList.remove('show')
     if (game.start(Number(id))) play()
   },
   bank(id) {

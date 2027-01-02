@@ -1,6 +1,7 @@
 import { Geo, type VertexPosition, wood, red, dark, gold, snow } from './render'
 import { PI, cos, sin } from './valley'
 import { star, pine } from './models'
+import type { Site } from './world'
 
 const fir = 0x126449,
   spruce = 0x073e3c
@@ -208,7 +209,7 @@ export function frontage(
 
 type Obstacle = (x: number, z: number, width: number, depth: number, height: number) => void
 
-export function square(geometry: Geo, halo: Geo, festive: Geo[], shine: Geo[], obstacle: Obstacle) {
+export function square(geometry: Geo, halo: Geo, festive: Geo[], shine: Geo[], { obstacle, post }: Site) {
   const polar = (radius: number, angle: number, y = 0.113): VertexPosition => [
     sin(angle) * radius,
     y,
@@ -288,7 +289,7 @@ export function square(geometry: Geo, halo: Geo, festive: Geo[], shine: Geo[], o
       geometry.cone(poleX, 6.64, poleZ, 0.63, 0.49, dark, 0, 6)
       geometry.cone(poleX, 6.76, poleZ, 0.57, 0.49, snow, 0, 6)
       shine[0].glow(poleX, 6.24, poleZ, 3, gold)
-      obstacle(poleX, poleZ, 0.39, 0.39, 6.6)
+      post(poleX, poleZ, 0.82, 7.25)
       geometry.box(poleX + side * 1.02, 5.48, poleZ, 2.12, 0.13, 0.11, gold, 0.6)
       geometry.box(poleX + side * 1.05, 4.02, poleZ, 1.47, 2.77, 0.09, red, 0.53)
       for (const face of [-1, 1]) {

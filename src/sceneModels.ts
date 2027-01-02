@@ -3,11 +3,12 @@ import {
   kicker,
   liftLength,
   type Save,
+  type SkiCourse,
   Mission,
   Weapon,
   Upgrade,
   ground,
-  run,
+  skiCourses,
   sin,
   cos,
   PI,
@@ -16,7 +17,7 @@ import {
   max,
   toward,
 } from './valley'
-import { Geo, gold, type Mesh, type renderer } from './render'
+import { Geo, gold, dark, type Mesh, type renderer } from './render'
 import type { Goal } from './objectives'
 import type { World } from './world'
 import { litLayers } from './cheer'
@@ -78,10 +79,44 @@ function raceRing(color: number) {
   return geometry.mesh()
 }
 
-function slalomGateHeading(z: number) {
-  const uphill = z - ringShape.radius
-  const downhill = z + ringShape.radius
-  return Math.atan2(run(2, downhill) - run(2, uphill), downhill - uphill)
+function skiGate(course: SkiCourse, index: number, slalom: boolean) {
+  const { x, z } = course.gates[index]
+  const finish = index === course.gates.length - 1
+  const color = index % 2 ? 0x0955ff : 0xf11632
+  const white = 0xffffff
+  const g = new Geo()
+  const width = slalom ? 1.32 : 1.02
+  const radius = slalom ? 0.083 : 0.063
+  for (const side of [-1, 1]) {
+    // Anchor the inner poles separately on the cross slope. Fabric extends
+    // outwards, leaving exactly the scored opening between the two panels.
+    const inner = x + side * (course.halfWidth + radius)
+    const y = ground(inner, z)
+    function pole(px: number) {
+      g.box(px, y + 0.75, z, radius * 2, 3.1, radius * 2, color, 0.95)
+      for (const band of [0.34, 1.91, 2.16])
+        g.box(px, y + band, z, radius * 2.1, 0.12, radius * 2.1, white, 0.95)
+    }
+    pole(inner)
+    if (slalom && !finish) continue
+    pole(inner + side * width)
+    const mid = inner + side * width / 2
+    if (finish) {
+      const tile = width / 6
+      for (let col = 0; col < 6; col++)
+        for (let row = 0; row < 4; row++)
+          g.box(mid + (col - 2.5) * tile, y + 0.99 + row * tile, z,
+            tile, tile, 0.045, (row + col) % 2 ? dark : white, 0.88)
+    } else {
+      g.box(mid, y + 1.32, z, width, 0.86, 0.045, color, 1)
+      for (const sign of [-1, 1]) {
+        g.box(mid, y + 1.32 + sign * 0.36, z, width, 0.045, 0.05, white, 1)
+        g.box(mid, y + 1.32 + sign * 0.11, z - 0.03, 0.51, 0.105, 0.025,
+          white, 1, side * sign * 0.48)
+      }
+    }
+  }
+  return g.mesh('ski gate')
 }
 
 export function createSceneModels(
@@ -110,7 +145,12 @@ export function createSceneModels(
   const strappedFir = christmasFir(true)
   strappedFir.rotation.z = -PI / 2
   strappedFir.position.set(-1.6, 1.74, -1.14)
-  const gates = [raceRing(gold), raceRing(0x21dfff)]
+  const ring = raceRing(gold)
+  const courses = Object.keys(skiCourses).map(Number).map((id) => {
+    const course = skiCourses[id]!
+    const gates = course.gates.map((_, index) => skiGate(course, index, id === Mission.SlalomSpecial))
+    return { id, gates }
+  })
   const patrolVehicles = Array.from({ length: patrolSledLimit }, (_, index) => patrolSnowmobile(index))
   const has = (id: string) => state.found.includes(id)
   const hasUpgrade = (id: number) => state.up.includes(id)
@@ -260,16 +300,19 @@ export function createSceneModels(
       const z = baseZ - (uphill ? distance : liftLength * 2 - distance)
       mesh.position.set(centerX + (uphill ? laneOffset : -laneOffset), ground(centerX, z) + height, z)
     })
-    const slalom = state.job?.id === Mission.SlalomSpecial
-    gates.forEach((mesh, index) => {
-      mesh.setEnabled(
-        !!goal && ['gate', 'ice'].includes(goal.id) && index === +slalom,
-      )
-      if (goal && mesh.isEnabled()) {
-        mesh.position.set(goal.x, ground(goal.x, goal.z), goal.z)
-        mesh.rotation.y = slalom ? slalomGateHeading(goal.z) : goal.id === 'ice' ? toward(state, goal) : 0
-      }
-    })
+    const raceJob = state.job
+    const showRing = goal && (goal.id === 'ice' || (goal.id === 'gate' && raceJob?.id === Mission.ChristmasEve))
+    ring.setEnabled(!!showRing)
+    if (showRing) {
+      ring.position.set(goal.x, ground(goal.x, goal.z), goal.z)
+      ring.rotation.y = goal.id === 'ice' ? toward(state, goal) : 0
+    }
+    for (const { id, gates } of courses) {
+      const visible = id === Mission.DownhillDash ? 3 : 4
+      gates.forEach((mesh, index) => {
+        mesh.setEnabled(raceJob?.id === id && index >= raceJob.step && index < raceJob.step + visible)
+      })
+    }
     refresh()
   }
 

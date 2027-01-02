@@ -1,7 +1,7 @@
 import { map } from './atlas'
 export { map }
 import { tiers, maxHeat } from './patrol'
-import { cheerLabel, type Game, raceTime } from './game'
+import { cheerLabel, type Game, race, raceTime } from './game'
 import { carryingTree } from './treeHeist'
 import {
   type Save,
@@ -157,6 +157,7 @@ export function makeHUD(game: Game) {
 
   const bind = (name: string) => key(player.settings.keys[name])
   type Status = Game['status']
+  const racing = () => player.job && race(player.job.id) && (player.mode === 'Skis' || player.mode === 'Sled')
 
   function updateTask() {
     const job = player.job
@@ -227,7 +228,7 @@ export function makeHUD(game: Game) {
     if (status.prompt && !status.engine) prompts.push(bind('Interact') + ' ' + status.prompt)
     if (status.bankableCargo)
       prompts.push(bind('Deposit') + ' Bank cargo · +' + boltBalance(status.bankableCargo))
-    set('#interact', prompts.join('　'))
+    set('#interact', racing() ? '' : prompts.join('　'))
   }
 
   function gearTitle() {
@@ -308,6 +309,7 @@ export function makeHUD(game: Game) {
     }
   }
   function updateLabels(status: Status) {
+    if (racing()) return set('#labels', '')
     let labels = '',
       goals = game.goals().sort((first, second) => dist(first, player) - dist(second, player)),
       focus = goals[0]

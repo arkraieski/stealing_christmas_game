@@ -392,6 +392,8 @@ async function checkSkiRack() {
   assert.match(await slalom.innerText(), /Time to beat · 19\.675s/i)
   await slalom.getByRole('button', { name: 'Replay' }).click()
   await park.locator('#task').filter({ hasText: 'Beat 19.675s' }).waitFor()
+  assert.equal(await park.locator('#toast.show, #labels span').count(), 0)
+  assert.equal(await park.locator('#interact').textContent(), '')
   await park.screenshot({ path: 'test-race-replay.png' })
   await park.close()
   console.log('Passed 10-bolt twin tips, free ski switching and saved selection')
